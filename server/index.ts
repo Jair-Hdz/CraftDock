@@ -56,7 +56,10 @@ export async function startCraftDockServer(options?: {
   const port = options?.port ?? PORT;
   const baseUrl = `http://${HOST}:${port}`;
 
-  if (options?.openBrowser !== false && (await isAlreadyRunning(baseUrl))) {
+  const noBrowserEnv =
+    process.env.CRAFTDOCK_NO_BROWSER === "1" || process.env.CRAFTDOCK_SIDECAR === "1";
+
+  if (options?.openBrowser !== false && !noBrowserEnv && (await isAlreadyRunning(baseUrl))) {
     console.log(`[CraftUServer] Ya existe una instancia activa en ${baseUrl}. Abriendo navegador...`);
     openBrowserWindows(baseUrl);
     process.exit(0);
@@ -92,6 +95,31 @@ export async function startCraftDockServer(options?: {
     process.exit(0);
   };
 
+  const allowedOrigins = new Set([
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    `http://127.0.0.1:${port}`,
+    `http://localhost:${port}`,
+  ]);
+
+  const applyCorsHeaders = (req: Request, res: Response): Response => {
+    const origin = req.headers.get("origin");
+    if (!origin || !allowedOrigins.has(origin)) return res;
+    const headers = new Headers(res.headers);
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
+    headers.set("Access-Control-Allow-Headers", "Content-Type");
+    headers.set("Vary", "Origin");
+    return new Response(res.body, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  };
+
   const server = Bun.serve({
     hostname: HOST,
     port,
@@ -105,12 +133,16 @@ export async function startCraftDockServer(options?: {
       }
 
       if (url.pathname.startsWith("/api/")) {
-        return handleApiRequest(req, {
+        if (req.method === "OPTIONS") {
+          return applyCorsHeaders(req, new Response(null, { status: 204 }));
+        }
+        const apiRes = await handleApiRequest(req, {
           db,
           serverManager,
           tunnelManager,
           requestShutdown: () => void gracefulShutdown(),
         });
+        return applyCorsHeaders(req, apiRes);
       }
 
       // Serve embedded assets (when running as compiled CraftUServer.exe)

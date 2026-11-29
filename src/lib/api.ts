@@ -17,8 +17,11 @@ import type {
   TunnelStatus,
 } from "../../shared/types";
 
+import { ensureBackendReady, getApiUrl } from "./backend";
+
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  await ensureBackendReady();
+  const res = await fetch(getApiUrl(url), init);
   const contentType = res.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
   const payload = isJson ? await res.json() : null;

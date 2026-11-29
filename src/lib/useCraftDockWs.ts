@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { WsEvent } from "../../shared/types";
+import { ensureBackendReady, getWsUrl } from "./backend";
 
 export function useCraftDockWs(onEvent: (event: WsEvent) => void) {
   const wsRef = useRef<WebSocket | null>(null);
@@ -12,9 +13,7 @@ export function useCraftDockWs(onEvent: (event: WsEvent) => void) {
 
     const connect = () => {
       if (closed) return;
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const wsUrl = `${proto}//${window.location.host}/ws`;
-      const ws = new WebSocket(wsUrl);
+      const ws = new WebSocket(getWsUrl());
       wsRef.current = ws;
 
       ws.onmessage = (ev) => {
@@ -33,7 +32,10 @@ export function useCraftDockWs(onEvent: (event: WsEvent) => void) {
       };
     };
 
-    connect();
+    void ensureBackendReady().then(() => {
+      if (!closed) connect();
+    });
+
     return () => {
       closed = true;
       if (reconnectTimer) clearTimeout(reconnectTimer);

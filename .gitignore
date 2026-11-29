@@ -3,6 +3,10 @@ node_modules/
 
 # Build outputs & release binaries (published via GitHub Releases)
 dist/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/binaries/*.exe
+src-tauri/resources/*.msi
 
 # Local runtime data & databases
 data/

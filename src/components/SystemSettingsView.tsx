@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Cpu, HardDrive, FolderOpen, Download, CheckCircle2, Power } from "lucide-react";
 import type { GlobalSettings, SystemInfo } from "../../shared/types";
 import { api } from "../lib/api";
+import { isTauriRuntime, triggerTauriSafeExit } from "../lib/backend";
 import { useMcSoundEnabled } from "../lib/mcSound";
 import { Button } from "./ui/Primitives";
 
@@ -53,6 +54,14 @@ export function SystemSettingsView({
   const handleSafeShutdown = async () => {
     setShuttingDown(true);
     try {
+      if (isTauriRuntime()) {
+        onToast(
+          "info",
+          "Guardando todos los mundos y cerrando CraftUServer de forma segura..."
+        );
+        await triggerTauriSafeExit();
+        return;
+      }
       await api.shutdownApp();
       onToast(
         "info",
@@ -173,17 +182,19 @@ export function SystemSettingsView({
           </p>
         </div>
 
-        <label className="flex items-center gap-3 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={settings?.autoOpenBrowser ?? true}
-            onChange={(e) => handleToggleAutoOpen(e.target.checked)}
-            className="accent-[#55C542] w-4 h-4"
-          />
-          <span className="text-sm text-text-primary">
-            Abrir automáticamente el navegador al iniciar CraftUServer.exe
-          </span>
-        </label>
+        {!isTauriRuntime() && (
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings?.autoOpenBrowser ?? true}
+              onChange={(e) => handleToggleAutoOpen(e.target.checked)}
+              className="accent-[#55C542] w-4 h-4"
+            />
+            <span className="text-sm text-text-primary">
+              Abrir automáticamente el navegador al iniciar CraftUServer.exe
+            </span>
+          </label>
+        )}
 
         <label className="flex items-center gap-3 cursor-pointer">
           <input

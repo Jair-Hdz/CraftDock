@@ -13,6 +13,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { ServerView, SystemInfo, TunnelStatus } from "../../shared/types";
+import { getApiUrl } from "../lib/backend";
 import { playMcSound } from "../lib/mcSound";
 import { Button, EngineBadge, StatusBadge } from "./ui/Primitives";
 
@@ -209,7 +210,7 @@ export function ServersDashboard({
                   <div className="w-12 h-12 rounded-lg bg-[#141518] border-2 border-[#0d0e11] overflow-hidden shrink-0 flex items-center justify-center">
                     {srv.hasIcon ? (
                       <img
-                        src={`/api/servers/${srv.id}/icon?t=${encodeURIComponent(srv.updatedAt)}`}
+                        src={getApiUrl(`/api/servers/${srv.id}/icon?t=${encodeURIComponent(srv.updatedAt)}`)}
                         alt={srv.name}
                         className="w-full h-full object-cover"
                       />
