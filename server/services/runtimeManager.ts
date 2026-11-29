@@ -93,7 +93,7 @@ async function downloadAndInstallJava(
       taskId,
       scope: "runtime",
       title: `Extrayendo Java ${javaMajor}`,
-      detail: "Descomprimiendo archivos en CraftDock/runtimes...",
+      detail: "Descomprimiendo archivos en la carpeta de datos (runtimes)...",
       percent: 88,
       status: "running",
     });
@@ -112,7 +112,7 @@ async function downloadAndInstallJava(
       taskId,
       scope: "runtime",
       title: `Java ${javaMajor} listo`,
-      detail: "Instalado correctamente en la carpeta de CraftDock.",
+      detail: "Instalado correctamente en la carpeta de datos de CraftUServer.",
       percent: 100,
       status: "done",
     });

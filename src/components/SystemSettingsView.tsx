@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Cpu, HardDrive, FolderOpen, Download, CheckCircle2, Power } from "lucide-react";
 import type { GlobalSettings, SystemInfo } from "../../shared/types";
 import { api } from "../lib/api";
+import { useMcSoundEnabled } from "../lib/mcSound";
 import { Button } from "./ui/Primitives";
 
 const JAVA_VERSIONS = [
@@ -24,6 +25,7 @@ export function SystemSettingsView({
 }) {
   const [installingJava, setInstallingJava] = useState<number | null>(null);
   const [shuttingDown, setShuttingDown] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useMcSoundEnabled();
 
   const handleInstallJava = async (major: number) => {
     setInstallingJava(major);
@@ -54,7 +56,7 @@ export function SystemSettingsView({
       await api.shutdownApp();
       onToast(
         "info",
-        "Guardando todos los mundos y cerrando CraftDock de forma segura. Ya puedes cerrar esta pestaña."
+        "Guardando todos los mundos y cerrando CraftUServer de forma segura. Ya puedes cerrar esta pestaña."
       );
     } catch (err: any) {
       onToast("error", err.message);
@@ -113,7 +115,7 @@ export function SystemSettingsView({
         <div>
           <h2 className="text-base font-semibold">Motores Java Portables (Adoptium Temurin)</h2>
           <p className="text-xs text-text-secondary mt-0.5">
-            CraftDock descarga Java automáticamente cuando creas o enciendes un servidor, pero
+            CraftUServer descarga Java automáticamente cuando creas o enciendes un servidor, pero
             también puedes pre-instalar cualquier versión aquí.
           </p>
         </div>
@@ -176,10 +178,22 @@ export function SystemSettingsView({
             type="checkbox"
             checked={settings?.autoOpenBrowser ?? true}
             onChange={(e) => handleToggleAutoOpen(e.target.checked)}
-            className="accent-[#1BD96A] w-4 h-4"
+            className="accent-[#55C542] w-4 h-4"
           />
           <span className="text-sm text-text-primary">
-            Abrir automáticamente el navegador al iniciar CraftDock.exe
+            Abrir automáticamente el navegador al iniciar CraftUServer.exe
+          </span>
+        </label>
+
+        <label className="flex items-center gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={soundEnabled}
+            onChange={(e) => setSoundEnabled(e.target.checked)}
+            className="accent-[#55C542] w-4 h-4"
+          />
+          <span className="text-sm text-text-primary">
+            Activar efectos de sonido estilo Minecraft (clic de botones, XP y logros)
           </span>
         </label>
       </div>
@@ -187,7 +201,7 @@ export function SystemSettingsView({
       {/* Safe Shutdown */}
       <div className="bg-red-500/8 border border-red-500/25 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-semibold text-red-200">Cierre Seguro de CraftDock</h2>
+          <h2 className="text-base font-semibold text-red-200">Cierre Seguro de CraftUServer</h2>
           <p className="text-xs text-red-200/80 mt-0.5">
             Envía <code className="font-mono">save-all</code> y <code className="font-mono">stop</code>{" "}
             a todos los servidores encendidos y apaga los túneles remotos antes de salir, evitando
@@ -196,7 +210,7 @@ export function SystemSettingsView({
         </div>
         <Button variant="danger" loading={shuttingDown} onClick={handleSafeShutdown}>
           <Power className="w-4 h-4" />
-          Cerrar CraftDock Seguro
+          Cerrar CraftUServer Seguro
         </Button>
       </div>
     </div>

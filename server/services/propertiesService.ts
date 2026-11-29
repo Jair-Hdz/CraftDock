@@ -63,7 +63,7 @@ export function buildDefaultProperties(
 ): string {
   if (engine === "bedrock") {
     return [
-      "# Configuración de Minecraft Bedrock Server generada por CraftDock",
+      "# Configuración de Minecraft Bedrock Server generada por CraftUServer",
       `server-name=${options.name}`,
       `gamemode=${options.gamemode || "survival"}`,
       `difficulty=${options.difficulty || "normal"}`,
@@ -83,8 +83,8 @@ export function buildDefaultProperties(
   }
 
   return [
-    "# Configuración de Minecraft Java Server generada por CraftDock",
-    `motd=${options.name} - Creado con CraftDock`,
+    "# Configuración de Minecraft Java Server generada por CraftUServer",
+    `motd=${options.name} - Creado con CraftUServer`,
     `server-port=${options.port}`,
     `gamemode=${options.gamemode || "survival"}`,
     `difficulty=${options.difficulty || "normal"}`,

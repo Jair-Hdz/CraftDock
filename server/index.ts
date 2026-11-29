@@ -57,7 +57,7 @@ export async function startCraftDockServer(options?: {
   const baseUrl = `http://${HOST}:${port}`;
 
   if (options?.openBrowser !== false && (await isAlreadyRunning(baseUrl))) {
-    console.log(`[CraftDock] Ya existe una instancia activa en ${baseUrl}. Abriendo navegador...`);
+    console.log(`[CraftUServer] Ya existe una instancia activa en ${baseUrl}. Abriendo navegador...`);
     openBrowserWindows(baseUrl);
     process.exit(0);
   }
@@ -83,7 +83,7 @@ export async function startCraftDockServer(options?: {
   const gracefulShutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log("\n[CraftDock] Cerrando servidores Minecraft y túnel de forma segura...");
+    console.log("\n[CraftUServer] Cerrando servidores Minecraft y túnel de forma segura...");
     unsubscribe();
     await serverManager.shutdownAll();
     await tunnelManager.stop();
@@ -113,7 +113,7 @@ export async function startCraftDockServer(options?: {
         });
       }
 
-      // Serve embedded assets (when running as compiled CraftDock.exe)
+      // Serve embedded assets (when running as compiled CraftUServer.exe)
       if (HAS_EMBEDDED_ASSETS) {
         const key = url.pathname === "/" ? "/index.html" : url.pathname;
         const asset = EMBEDDED_ASSETS[key] || EMBEDDED_ASSETS["/index.html"];
@@ -146,7 +146,7 @@ export async function startCraftDockServer(options?: {
       }
 
       return new Response(
-        "CraftDock API activa. En modo desarrollo abre http://localhost:5173",
+        "CraftUServer API activa. En modo desarrollo abre http://localhost:5173",
         { status: 200 }
       );
     },
@@ -180,8 +180,8 @@ export async function startCraftDockServer(options?: {
   process.on("SIGINT", () => void gracefulShutdown());
   process.on("SIGTERM", () => void gracefulShutdown());
 
-  console.log(`[CraftDock] Panel disponible en ${baseUrl}`);
-  console.log(`[CraftDock] Carpeta de datos: ${db.paths.root}`);
+  console.log(`[CraftUServer] Panel disponible en ${baseUrl}`);
+  console.log(`[CraftUServer] Carpeta de datos: ${db.paths.root}`);
 
   const shouldAutoOpen =
     options?.openBrowser ??

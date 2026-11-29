@@ -24,7 +24,7 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const payload = isJson ? await res.json() : null;
 
   if (!res.ok) {
-    throw new Error(payload?.error || `Error ${res.status} al comunicarse con CraftDock.`);
+    throw new Error(payload?.error || `Error ${res.status} al comunicarse con CraftUServer.`);
   }
   return payload as T;
 }

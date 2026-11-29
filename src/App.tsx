@@ -1,13 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
-  Server as ServerIcon,
-  Package,
-  Globe,
-  Settings,
   Plus,
   Menu,
   X,
-  Blocks,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import type {
   GlobalSettings,
@@ -25,12 +22,20 @@ import { ServersDashboard } from "./components/ServersDashboard";
 import { SystemSettingsView } from "./components/SystemSettingsView";
 import { TunnelView } from "./components/TunnelView";
 import {
+  PixelChest,
+  PixelEnderPearl,
+  PixelGrassBlock,
+  PixelPickaxe,
+  PixelRedstone,
+} from "./components/ui/PixelIcons";
+import {
   Button,
   ProgressOverlay,
   ToastContainer,
   type ToastItem,
 } from "./components/ui/Primitives";
 import { api } from "./lib/api";
+import { playMcSound, useMcSoundEnabled } from "./lib/mcSound";
 import { useCraftDockWs } from "./lib/useCraftDockWs";
 
 type NavSection = "servers" | "jars" | "tunnel" | "settings";
@@ -49,10 +54,12 @@ export function App() {
   const [consoleByServer, setConsoleByServer] = useState<Record<string, string[]>>({});
   const [tasks, setTasks] = useState<TaskProgress[]>([]);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [soundEnabled, setSoundEnabled] = useMcSoundEnabled();
 
   const addToast = useCallback((kind: ToastItem["kind"], message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
+    playMcSound(kind === "error" ? "error" : kind === "success" ? "levelUp" : "xp");
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
@@ -72,7 +79,7 @@ export function App() {
       setJars(jarRes.jars);
       setTunnel(tunRes.tunnel);
     } catch (err: any) {
-      addToast("error", err.message || "No se pudo conectar con el servidor local de CraftDock.");
+      addToast("error", err.message || "No se pudo conectar con el servidor local de CraftUServer.");
     }
   }, [addToast]);
 
@@ -92,11 +99,15 @@ export function App() {
       });
     } else if (ev.type === "server_status") {
       setServers((prev) =>
-        prev.map((s) =>
-          s.id === ev.serverId
-            ? { ...s, status: ev.status, lastCrash: ev.lastCrash }
-            : s
-        )
+        prev.map((s) => {
+          if (s.id !== ev.serverId) return s;
+          if (ev.status === "running" && s.status !== "running") {
+            playMcSound("xp");
+          } else if (ev.status === "crashed" && s.status !== "crashed") {
+            playMcSound("error");
+          }
+          return { ...s, status: ev.status, lastCrash: ev.lastCrash };
+        })
       );
     } else if (ev.type === "server_metrics") {
       setServers((prev) =>
@@ -109,6 +120,9 @@ export function App() {
         const others = prev.filter((t) => t.taskId !== ev.progress.taskId);
         return [...others, ev.progress];
       });
+      if (ev.progress.status === "done") {
+        playMcSound("levelUp");
+      }
       if (ev.progress.status !== "running") {
         setTimeout(() => {
           setTasks((prev) => prev.filter((t) => t.taskId !== ev.progress.taskId));
@@ -146,76 +160,87 @@ export function App() {
     ? servers.find((s) => s.id === selectedServerId) || null
     : null;
 
-  const navItems: Array<{ id: NavSection; label: string; icon: React.ComponentType<any>; badge?: string }> = [
+  const navItems: Array<{ id: NavSection; label: string; icon: React.ComponentType<{ className?: string }>; badge?: string }> = [
     {
       id: "servers",
       label: "Mis Servidores",
-      icon: ServerIcon,
+      icon: PixelPickaxe,
       badge: servers.length > 0 ? String(servers.length) : undefined,
     },
     {
       id: "jars",
       label: "Biblioteca de .JAR",
-      icon: Package,
+      icon: PixelChest,
       badge: jars.length > 0 ? String(jars.length) : undefined,
     },
     {
       id: "tunnel",
       label: "Conexión Remota",
-      icon: Globe,
+      icon: PixelEnderPearl,
       badge: tunnel?.state === "connected" ? "ON" : undefined,
     },
-    { id: "settings", label: "Ajustes y Sistema", icon: Settings },
+    { id: "settings", label: "Ajustes y Sistema", icon: PixelRedstone },
   ];
 
   const SidebarContent = (
     <div className="flex flex-col h-full">
       {/* Brand */}
-      <div className="px-5 py-5 flex items-center gap-3 border-b border-border-subtle">
-        <div className="w-9 h-9 rounded-lg bg-emerald-mc text-[#06180D] flex items-center justify-center shadow-sm">
-          <Blocks className="w-5 h-5" />
+      <div className="px-5 py-5 flex items-center gap-3 border-b-2 border-border-subtle">
+        <div
+          className="w-10 h-10 bg-[#141518] border-2 border-[#0d0e11] flex items-center justify-center shrink-0"
+          style={{
+            boxShadow:
+              "inset 2px 2px 0 rgba(255,255,255,0.16), inset -2px -2px 0 rgba(0,0,0,0.5)",
+          }}
+        >
+          <PixelGrassBlock className="w-7 h-7" />
         </div>
         <div>
-          <span className="font-bold text-base tracking-tight text-text-primary block leading-none">
-            CraftDock
+          <span
+            className="font-mc font-bold text-base tracking-tight text-text-primary block leading-none"
+            style={{ textShadow: "2px 2px 0 #0d0e11" }}
+          >
+            CraftUServer
           </span>
-          <span className="text-[11px] text-text-muted font-mono">Windows Local Host</span>
+          <span className="text-[11px] text-text-muted font-mono block mt-1">Windows Local Host</span>
         </div>
       </div>
 
       {/* Primary CTA */}
       <div className="px-4 pt-4">
-        <Button className="w-full" onClick={() => setCreateOpen(true)}>
+        <Button className="w-full" enchant onClick={() => setCreateOpen(true)}>
           <Plus className="w-4 h-4" />
           Nuevo Servidor
         </Button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-1">
+      <nav className="flex-1 px-3 py-4 space-y-1.5">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = nav === item.id && (item.id !== "servers" || !selectedServer);
+          const isCurrent = active || (nav === item.id && item.id === "servers" && Boolean(selectedServer));
           return (
             <button
               key={item.id}
               onClick={() => {
+                playMcSound("click");
                 setNav(item.id);
                 setSelectedServerId(null);
                 setMobileMenuOpen(false);
               }}
-              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                active || (nav === item.id && item.id === "servers" && selectedServer)
-                  ? "bg-emerald-500/12 text-emerald-300 border border-emerald-500/25"
-                  : "text-text-secondary hover:text-text-primary hover:bg-surface border border-transparent"
+              className={`mc-nav-item w-full flex items-center justify-between px-3 py-2.5 text-sm font-bold transition-colors ${
+                isCurrent
+                  ? "mc-nav-active"
+                  : "text-text-secondary hover:text-text-primary hover:bg-surface border-2 border-transparent"
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Icon className="w-4 h-4" />
+                <Icon className="w-[18px] h-[18px] mc-hop-icon" />
                 {item.label}
               </span>
               {item.badge && (
-                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-elevated text-text-secondary">
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-[#141518] border border-border-subtle text-text-secondary">
                   {item.badge}
                 </span>
               )}
@@ -225,21 +250,39 @@ export function App() {
       </nav>
 
       {/* Bottom System Pill */}
-      <div className="p-4 border-t border-border-subtle text-xs text-text-secondary space-y-1.5">
+      <div className="p-4 border-t-2 border-border-subtle bg-[#141518] text-xs text-text-secondary space-y-1.5">
         <div className="flex justify-between font-mono">
           <span>RAM del equipo</span>
-          <span className="text-text-primary">
+          <span className="text-text-primary font-semibold">
             {system ? `${(system.totalRamMb / 1024).toFixed(0)} GB` : "..."}
           </span>
         </div>
         <div className="flex justify-between font-mono">
           <span>Java instalados</span>
-          <span className="text-emerald-400">
+          <span className="text-[#89f55b] font-semibold">
             {system?.installedJavaVersions.length
               ? system.installedJavaVersions.join(", ")
               : "Auto"}
           </span>
         </div>
+        <button
+          type="button"
+          onClick={() => setSoundEnabled(!soundEnabled)}
+          className="w-full mt-1 pt-2 border-t border-border-subtle/70 flex items-center justify-between font-mono text-xs text-text-secondary hover:text-text-primary transition-colors"
+          title="Activar o silenciar sonidos de interfaz estilo Minecraft"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-[#89f55b]" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-text-muted" />
+            )}
+            Sonido UI
+          </span>
+          <span className={soundEnabled ? "text-[#89f55b] font-bold" : "text-text-muted font-bold"}>
+            {soundEnabled ? "ON" : "OFF"}
+          </span>
+        </button>
       </div>
     </div>
   );
@@ -266,18 +309,22 @@ export function App() {
 
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="md:hidden flex items-center justify-between px-4 py-3 bg-sidebar border-b border-border-subtle">
+        <header className="md:hidden flex items-center justify-between px-4 py-3 bg-sidebar border-b-2 border-border-subtle">
           <div className="flex items-center gap-2.5">
             <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 rounded-lg text-text-secondary hover:bg-surface"
+              onClick={() => {
+                playMcSound("click");
+                setMobileMenuOpen(!mobileMenuOpen);
+              }}
+              className="p-1.5 text-text-secondary hover:bg-surface"
               aria-label="Menú"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
-            <span className="font-bold text-sm">CraftDock</span>
+            <PixelGrassBlock className="w-5 h-5" />
+            <span className="font-mc font-bold text-sm">CraftUServer</span>
           </div>
-          <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Button size="sm" enchant onClick={() => setCreateOpen(true)}>
             <Plus className="w-3.5 h-3.5" />
             Crear
           </Button>

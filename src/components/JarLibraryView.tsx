@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import type { JarLibraryItem, RemoteVersionOption, ServerEngine } from "../../shared/types";
 import { api, formatBytes } from "../lib/api";
+import { playMcSound } from "../lib/mcSound";
 import { Button, EngineBadge } from "./ui/Primitives";
 
 const OFFICIAL_ENGINES: Array<{ id: Exclude<ServerEngine, "custom">; label: string; desc: string }> = [
@@ -137,10 +138,13 @@ export function JarLibraryView({
           ].map((t) => (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as any)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              onClick={() => {
+                playMcSound("click");
+                setTab(t.id as any);
+              }}
+              className={`px-3 py-1.5 text-xs font-bold transition-colors ${
                 tab === t.id
-                  ? "bg-emerald-mc text-[#06180D] font-semibold"
+                  ? "mc-btn-3d mc-btn-primary"
                   : "text-text-secondary hover:text-text-primary"
               }`}
             >

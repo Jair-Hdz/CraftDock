@@ -52,7 +52,7 @@ const ENGINE_CARDS: EngineCardDef[] = [
   {
     id: "modpack",
     title: "Modpack Directo (Modrinth)",
-    desc: "Busca un modpack y CraftDock instala motor, Java y mods en 1 clic.",
+    desc: "Busca un modpack y CraftUServer instala motor, Java y mods en 1 clic.",
     icon: <FolderArchive className="w-5 h-5 text-emerald-400" />,
     tag: "1 Clic",
   },
@@ -729,7 +729,7 @@ export function CreateServerModal({
                 >
                   aka.ms/MinecraftEULA
                 </a>
-                ). CraftDock generará <code className="font-mono">eula.txt</code> automáticamente y
+                ). CraftUServer generará <code className="font-mono">eula.txt</code> automáticamente y
                 descargará Java, el motor{isModpack ? " y todos los mods del modpack" : ""} de forma
                 automática.
               </div>

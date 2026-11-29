@@ -299,7 +299,7 @@ export class TunnelManager {
 
   /**
    * Installs playit.gg officially on Windows using the signed MSI installer
-   * (bundled next to CraftDock.exe if present, or downloaded from official GitHub Releases).
+   * (bundled next to CraftUServer.exe if present, or downloaded from official GitHub Releases).
    * The MSI installs the playitd background service + official playit-gui launcher + CLI.
    */
   async installOfficialInstaller(): Promise<TunnelStatus> {

@@ -62,7 +62,7 @@ export function BackupsWorldsTab({
   const handleRestore = async (b: BackupRecord) => {
     if (
       !window.confirm(
-        `¿Restaurar "${b.label}"? Antes de sobrescribir, CraftDock creará un respaldo automático de seguridad de tu mundo actual.`
+        `¿Restaurar "${b.label}"? Antes de sobrescribir, CraftUServer creará un respaldo automático de seguridad de tu mundo actual.`
       )
     ) {
       return;

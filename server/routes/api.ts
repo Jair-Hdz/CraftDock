@@ -725,6 +725,6 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
 
     return errorJson("Ruta de API no encontrada.", 404);
   } catch (err: any) {
-    return errorJson(err?.message || "Error interno en CraftDock.", 400);
+    return errorJson(err?.message || "Error interno en CraftUServer.", 400);
   }
 }

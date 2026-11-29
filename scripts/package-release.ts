@@ -6,25 +6,25 @@ import { createZipArchive } from "../server/utils/zip";
 
 const ROOT = process.cwd();
 const DIST_DIR = path.join(ROOT, "dist");
-const EXE_PATH = path.join(DIST_DIR, "CraftDock.exe");
+const EXE_PATH = path.join(DIST_DIR, "CraftUServer.exe");
 const PLAYIT_MSI_PATH = path.join(DIST_DIR, "playit-windows-x86_64-signed.msi");
 const PLAYIT_RELEASES_API =
   "https://api.github.com/repos/playit-cloud/playit-agent/releases/latest";
 
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf-8"));
 const VERSION = PKG.version || "1.0.0";
-const ZIP_NAME = `CraftDock-v${VERSION}-Windows-x64.zip`;
+const ZIP_NAME = `CraftUServer-v${VERSION}-Windows-x64.zip`;
 const ZIP_PATH = path.join(DIST_DIR, ZIP_NAME);
 
 if (!fs.existsSync(EXE_PATH)) {
-  console.log("[package] CraftDock.exe no existe aún; compilando primero...");
+  console.log("[package] CraftUServer.exe no existe aún; compilando primero...");
   const buildProc = Bun.spawn(["bun", "scripts/build-exe.ts"], {
     stdout: "inherit",
     stderr: "inherit",
   });
   const code = await buildProc.exited;
   if (code !== 0) {
-    throw new Error(`Fallo compilando CraftDock.exe (código ${code}).`);
+    throw new Error(`Fallo compilando CraftUServer.exe (código ${code}).`);
   }
 }
 
@@ -60,7 +60,7 @@ if (!fs.existsSync(PLAYIT_MSI_PATH)) {
   );
 }
 
-console.log("[package] Calculando SHA-256 de CraftDock.exe e Instalar-playit.gg.msi...");
+console.log("[package] Calculando SHA-256 de CraftUServer.exe e Instalar-playit.gg.msi...");
 const exeSha256 = crypto
   .createHash("sha256")
   .update(fs.readFileSync(EXE_PATH))
@@ -72,10 +72,10 @@ const playitSha256 = crypto
 
 const leemeTxt = [
   "====================================================================",
-  `  CRAFTDOCK v${VERSION} — Gestor Local de Servidores Minecraft (Windows)`,
+  `  CRAFTUSERVER v${VERSION} — Gestor Local de Servidores Minecraft (Windows)`,
   "====================================================================",
   "",
-  "¡Gracias por usar CraftDock!",
+  "¡Gracias por usar CraftUServer!",
   "Con esta app puedes crear, editar y compartir servidores de Minecraft",
   "Java (Vanilla, Paper, Fabric, NeoForge, Forge, .jar propios), Bedrock",
   "oficial y Crossplay (Java + Bedrock juntos) directo desde tu PC.",
@@ -85,11 +85,11 @@ const leemeTxt = [
   "--------------------------------------------------------------------",
   "1) Extrae TODOS los archivos de este ZIP en una carpeta (por ejemplo,",
   "   en tu Escritorio o Documentos; no lo ejecutes dentro del ZIP).",
-  "2) Haz doble clic en CraftDock.exe.",
+  "2) Haz doble clic en CraftUServer.exe.",
   "3) Se abrirá automáticamente tu navegador en http://127.0.0.1:3847",
   "",
   "NO necesitas instalar Java, Node.js, Bun ni Docker por tu cuenta.",
-  "CraftDock descarga automáticamente la versión exacta de Java que",
+  "CraftUServer descarga automáticamente la versión exacta de Java que",
   "necesita cada servidor (Java 8, 17, 21 o 25) desde Eclipse Adoptium.",
   "",
   "--------------------------------------------------------------------",
@@ -98,17 +98,17 @@ const leemeTxt = [
   "Esta carpeta incluye el instalador oficial firmado de playit.gg:",
   "   -> Instalar-playit.gg.msi  (instala el servicio + Lanzador visual)",
   "",
-  "Tus amigos NO necesitan instalar playit.gg ni CraftDock, solo Minecraft.",
+  "Tus amigos NO necesitan instalar playit.gg ni CraftUServer, solo Minecraft.",
   "",
   "PASO A PASO PARA CONFIGURARLO 100% GRATIS ($0, SIN TARJETA):",
   "1) Instala playit.gg:",
   "   - Haz doble clic en 'Instalar-playit.gg.msi' (o usa el botón",
-  "     'Instalar playit.gg' dentro de CraftDock -> Conexión Remota).",
+  "     'Instalar playit.gg' dentro de CraftUServer -> Conexión Remota).",
   "   - Sigue el asistente: Siguiente -> Instalar -> Finalizar.",
   "",
   "2) Vincula tu cuenta gratis:",
   "   - Abre el Lanzador de playit.gg (desde el Menú Inicio o con el",
-  "     botón 'Abrir Lanzador playit.gg' en CraftDock).",
+  "     botón 'Abrir Lanzador playit.gg' en CraftUServer).",
   "   - Inicia sesión o crea una cuenta gratuita en playit.gg (NO pide",
   "     tarjeta de crédito; el plan Free $0 incluye hasta 4 puertos).",
   "",
@@ -125,9 +125,9 @@ const leemeTxt = [
   "4) Haz coincidir el puerto local (MUY IMPORTANTE):",
   "   - Por defecto playit.gg envía al puerto local 25565 (Java) o",
   "     19132 (Bedrock).",
-  "   - Si creaste varios servidores en CraftDock, el segundo o tercero",
+  "   - Si creaste varios servidores en CraftUServer, el segundo o tercero",
   "     tendrá puerto 25566, 25567, 25568, etc.",
-  "   - En CraftDock -> Conexión Remota tienes un botón en 1 clic:",
+  "   - En CraftUServer -> Conexión Remota tienes un botón en 1 clic:",
   "     'Usar puerto 25565' para igualarlo al instante (o puedes poner",
   "     el puerto exacto de tu servidor en playit.gg -> Local Port).",
   "   - Pega tu dirección de playit.gg en tu servidor y pulsa Guardar.",
@@ -141,7 +141,7 @@ const leemeTxt = [
   "3. AVISOS NORMALES DE WINDOWS LA PRIMERA VEZ",
   "--------------------------------------------------------------------",
   "- SmartScreen ('Windows protegió su PC'):",
-  "  Como CraftDock es una app independiente sin firma comercial de pago,",
+  "  Como CraftUServer es una app independiente sin firma comercial de pago,",
   "  Windows muestra este aviso la primera vez. Haz clic en:",
   "  'Más información' -> 'Ejecutar de todas formas'.",
   "",
@@ -155,7 +155,7 @@ const leemeTxt = [
   "- Tus servidores, mundos, .jar y respaldos se guardan en:",
   "  %LOCALAPPDATA%\\CraftDock",
   "- Para cerrar todo sin dañar mundos, ve a 'Ajustes y Sistema' y usa",
-  "  el botón 'Cerrar CraftDock Seguro' (envía save-all y stop antes de",
+  "  el botón 'Cerrar CraftUServer Seguro' (envía save-all y stop antes de",
   "  salir).",
   "",
   "--------------------------------------------------------------------",
@@ -180,23 +180,23 @@ const leemeTxt = [
 ].join("\r\n");
 
 const sha256Sums = [
-  `# Verificación de integridad SHA-256 — CraftDock v${VERSION}`,
-  "# En PowerShell puedes comprobarlo con: Get-FileHash .\\CraftDock.exe -Algorithm SHA256",
-  `${exeSha256}  CraftDock.exe`,
+  `# Verificación de integridad SHA-256 — CraftUServer v${VERSION}`,
+  "# En PowerShell puedes comprobarlo con: Get-FileHash .\\CraftUServer.exe -Algorithm SHA256",
+  `${exeSha256}  CraftUServer.exe`,
   `${playitSha256}  Instalar-playit.gg.msi`,
   "",
 ].join("\r\n");
 
 const licenciaTxt = [
-  `CraftDock v${VERSION} — Aviso Legal y Licencias`,
+  `CraftUServer v${VERSION} — Aviso Legal y Licencias`,
   "================================================",
   "",
   "1. Aviso de no afiliación:",
-  "   CraftDock es una herramienta independiente y NO es un producto oficial",
+  "   CraftUServer es una herramienta independiente y NO es un producto oficial",
   "   de Minecraft ni está aprobada ni asociada con Mojang AB o Microsoft.",
   "",
   "2. EULA de Minecraft:",
-  "   Al crear y ejecutar servidores de Minecraft mediante CraftDock,",
+  "   Al crear y ejecutar servidores de Minecraft mediante CraftUServer,",
   "   el usuario acepta cumplir el Acuerdo de Licencia de Usuario Final",
   "   (EULA) de Mojang disponible en: https://aka.ms/MinecraftEULA",
   "",
@@ -217,24 +217,24 @@ const zipBytes = await createZipArchive(
   [
     {
       sourcePath: EXE_PATH,
-      archiveName: "CraftDock/CraftDock.exe",
+      archiveName: "CraftUServer/CraftUServer.exe",
       isDirectory: false,
     },
     {
       sourcePath: PLAYIT_MSI_PATH,
-      archiveName: "CraftDock/Instalar-playit.gg.msi",
+      archiveName: "CraftUServer/Instalar-playit.gg.msi",
       isDirectory: false,
     },
   ],
   [
-    { name: "CraftDock/LEEME.txt", content: leemeTxt },
-    { name: "CraftDock/SHA256SUMS.txt", content: sha256Sums },
-    { name: "CraftDock/AVISO_LEGAL.txt", content: licenciaTxt },
+    { name: "CraftUServer/LEEME.txt", content: leemeTxt },
+    { name: "CraftUServer/SHA256SUMS.txt", content: sha256Sums },
+    { name: "CraftUServer/AVISO_LEGAL.txt", content: licenciaTxt },
   ]
 );
 
 console.log(
   `[package] ¡Paquete listo! ${ZIP_PATH} (${(zipBytes / (1024 * 1024)).toFixed(1)} MB)`
 );
-console.log(`[package] SHA-256 CraftDock.exe: ${exeSha256}`);
+console.log(`[package] SHA-256 CraftUServer.exe: ${exeSha256}`);
 console.log(`[package] SHA-256 Instalar-playit.gg.msi: ${playitSha256}`);

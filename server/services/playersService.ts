@@ -99,7 +99,7 @@ export function performPlayerAction(
           sendCommand(`deop "${cleanName}"`);
           break;
         case "kick":
-          sendCommand(`kick "${cleanName}" ${reason || "Expulsado desde CraftDock"}`);
+          sendCommand(`kick "${cleanName}" ${reason || "Expulsado desde CraftUServer"}`);
           break;
         case "whitelist_add":
           sendCommand(`allowlist add "${cleanName}"`);
@@ -119,10 +119,10 @@ export function performPlayerAction(
           sendCommand(`deop ${cleanName}`);
           break;
         case "kick":
-          sendCommand(`kick ${cleanName} ${reason || "Expulsado desde CraftDock"}`);
+          sendCommand(`kick ${cleanName} ${reason || "Expulsado desde CraftUServer"}`);
           break;
         case "ban":
-          sendCommand(`ban ${cleanName} ${reason || "Baneado desde CraftDock"}`);
+          sendCommand(`ban ${cleanName} ${reason || "Baneado desde CraftUServer"}`);
           break;
         case "pardon":
           sendCommand(`pardon ${cleanName}`);
@@ -204,9 +204,9 @@ export function performPlayerAction(
         uuid: offlinePlayerUuid(cleanName),
         name: cleanName,
         created: new Date().toISOString(),
-        source: "CraftDock",
+        source: "CraftUServer",
         expires: "forever",
-        reason: reason || "Baneado desde CraftDock",
+        reason: reason || "Baneado desde CraftUServer",
       });
       writeJsonArray(file, list);
     }

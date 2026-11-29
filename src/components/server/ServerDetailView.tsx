@@ -33,6 +33,7 @@ import type {
   SystemInfo,
 } from "../../../shared/types";
 import { api, formatUptime, resizeImageTo64Png } from "../../lib/api";
+import { playMcSound } from "../../lib/mcSound";
 import { Button, EngineBadge, RamSelector, StatusBadge } from "../ui/Primitives";
 import { BackupsWorldsTab } from "./BackupsWorldsTab";
 import { DatapacksTab } from "./DatapacksTab";
@@ -193,7 +194,7 @@ export function ServerDetailView({
     if (!selectedJarId) return;
     if (
       !window.confirm(
-        "¿Cambiar el archivo .jar de este servidor? CraftDock hará un respaldo automático de seguridad antes de aplicar el cambio."
+        "¿Cambiar el archivo .jar de este servidor? CraftUServer hará un respaldo automático de seguridad antes de aplicar el cambio."
       )
     ) {
       return;
@@ -303,8 +304,11 @@ export function ServerDetailView({
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-border-subtle">
         <div className="flex items-center gap-3.5 min-w-0">
           <button
-            onClick={onBack}
-            className="p-2 rounded-lg bg-surface border border-border-subtle hover:border-border-strong text-text-secondary hover:text-text-primary transition-colors"
+            onClick={() => {
+              playMcSound("click");
+              onBack();
+            }}
+            className="p-2 bg-surface border border-border-subtle hover:border-border-strong text-text-secondary hover:text-text-primary transition-colors"
             title="Volver a Mis Servidores"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -379,7 +383,7 @@ export function ServerDetailView({
       </div>
 
       {/* Tabs navigation */}
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-border-subtle">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b-2 border-border-subtle">
         {[
           { id: "console", label: "Consola y Resumen", icon: Terminal },
           { id: "settings", label: "Ajustes y .JAR", icon: Settings },
@@ -394,11 +398,14 @@ export function ServerDetailView({
           return (
             <button
               key={item.id}
-              onClick={() => setTab(item.id as DetailTab)}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+              onClick={() => {
+                playMcSound("click");
+                setTab(item.id as DetailTab);
+              }}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-sm font-bold whitespace-nowrap transition-colors ${
                 active
-                  ? "bg-emerald-500/12 text-emerald-300 border border-emerald-500/30"
-                  : "text-text-secondary hover:text-text-primary hover:bg-surface border border-transparent"
+                  ? "mc-btn-3d mc-btn-primary"
+                  : "text-text-secondary hover:text-text-primary hover:bg-surface border-2 border-transparent"
               }`}
             >
               <Icon className="w-4 h-4" />
@@ -413,7 +420,7 @@ export function ServerDetailView({
         <div className="space-y-4 animate-fade-slide-up">
           {/* Smart Crash Diagnosis Banner */}
           {server.lastCrash && (
-            <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="bg-red-950/60 border-2 border-red-500/60 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-damage-shake">
               <div className="flex items-start gap-3">
                 <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
                 <div>
@@ -755,7 +762,7 @@ export function ServerDetailView({
             <div className="bg-surface border border-border-subtle rounded-xl p-5 space-y-3">
               <h3 className="text-base font-semibold">Cambiar .JAR / Motor del Servidor</h3>
               <p className="text-xs text-text-secondary">
-                Elige cualquier motor de tu <strong>Biblioteca de .jar</strong>. CraftDock crea un
+                Elige cualquier motor de tu <strong>Biblioteca de .jar</strong>. CraftUServer crea un
                 backup automático antes de cambiarlo.
               </p>
               <div className="flex gap-2">

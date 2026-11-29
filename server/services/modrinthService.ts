@@ -511,7 +511,7 @@ export async function resolveModpackVersionDownload(versionId: string): Promise<
   }
 
   const res = await fetch(mrpackFile.url, {
-    headers: { "User-Agent": "CraftDock/1.0.0 (Windows Local Minecraft Manager)" },
+    headers: { "User-Agent": "CraftUServer/1.1.0 (Windows Local Minecraft Manager)" },
     redirect: "follow",
   });
   if (!res.ok) {
@@ -559,7 +559,7 @@ export async function resolveModpackVersionDownload(versionId: string): Promise<
 
   if (!engine) {
     throw new Error(
-      "Este modpack usa un motor no soportado por CraftDock (solo Fabric, Forge y NeoForge)."
+      "Este modpack usa un motor no soportado por CraftUServer (solo Fabric, Forge y NeoForge)."
     );
   }
 
@@ -601,7 +601,7 @@ export async function exportModsPackForFriends(
     "3. Copia TODOS los archivos .jar de la carpeta 'mods/' de este ZIP dentro de tu carpeta 'mods'.",
     "4. Abre Minecraft y conéctate al servidor.",
     "",
-    "Empaquetado automáticamente por CraftDock.",
+    "Empaquetado automáticamente por CraftUServer.",
   ]
     .filter(Boolean)
     .join("\r\n");

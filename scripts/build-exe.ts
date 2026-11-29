@@ -4,11 +4,11 @@ import path from "node:path";
 const ROOT = process.cwd();
 const WEB_DIST = path.join(ROOT, "dist", "web");
 const EMBEDDED_FILE = path.join(ROOT, "server", "embeddedAssets.ts");
-const OUT_EXE = path.join(ROOT, "dist", "CraftDock.exe");
+const OUT_EXE = path.join(ROOT, "dist", "CraftUServer.exe");
 
 const ORIGINAL_STUB = `// In dev mode, static files are served by Vite or dist/web on disk.
 // During \`bun run build:exe\`, scripts/build-exe.ts temporarily replaces this module
-// with embedded asset imports so everything packs inside CraftDock.exe.
+// with embedded asset imports so everything packs inside CraftUServer.exe.
 
 export interface EmbeddedAsset {
   filePath: string;
@@ -95,7 +95,7 @@ export const HAS_EMBEDDED_ASSETS = true;
 fs.writeFileSync(EMBEDDED_FILE, generatedModule, "utf-8");
 
 try {
-  console.log("[build-exe] 3/3 Compilando CraftDock.exe (standalone Windows x64)...");
+  console.log("[build-exe] 3/3 Compilando CraftUServer.exe (standalone Windows x64)...");
   await run([
     "bun",
     "build",

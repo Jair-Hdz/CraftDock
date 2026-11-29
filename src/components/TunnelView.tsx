@@ -389,7 +389,7 @@ export function TunnelView({
               <p className="text-text-secondary leading-relaxed">
                 {step1Done
                   ? "Instalado correctamente en tu PC. Puedes abrir el lanzador visual cuando quieras con el botón superior."
-                  : 'Haz clic en "Instalar playit.gg" arriba (o ejecuta Instalar-playit.gg.msi incluido en la carpeta de CraftDock) y sigue el asistente (Siguiente → Instalar).'}
+                  : 'Haz clic en "Instalar playit.gg" arriba (o ejecuta Instalar-playit.gg.msi incluido en la carpeta de CraftUServer) y sigue el asistente (Siguiente → Instalar).'}
               </p>
             </div>
 

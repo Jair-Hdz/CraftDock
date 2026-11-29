@@ -185,7 +185,7 @@ export function ModsPluginsTab({
     }
     if (
       !window.confirm(
-        `¿Instalar el modpack "${packTitle}" (${ver.name}) en este servidor? CraftDock hará un respaldo automático de seguridad antes de instalar los archivos.`
+        `¿Instalar el modpack "${packTitle}" (${ver.name}) en este servidor? CraftUServer hará un respaldo automático de seguridad antes de instalar los archivos.`
       )
     ) {
       return;
@@ -483,7 +483,7 @@ export function ModsPluginsTab({
             <span>
               Mostrando modpacks de Modrinth compatibles con{" "}
               <strong className="font-mono uppercase">{server.engine}</strong>{" "}
-              <strong className="font-mono">v{server.mcVersion}</strong>. CraftDock crea un respaldo
+              <strong className="font-mono">v{server.mcVersion}</strong>. CraftUServer crea un respaldo
               automático antes de instalar cualquier modpack.
             </span>
           </div>

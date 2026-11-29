@@ -237,7 +237,7 @@ export class ServerManager {
       if (!isBedrock && input.eulaAccepted) {
         fs.writeFileSync(
           path.join(serverDir, "eula.txt"),
-          `# Aceptado por el usuario desde CraftDock (${new Date().toISOString()})\neula=true\n`,
+          `# Aceptado por el usuario desde CraftUServer (${new Date().toISOString()})\neula=true\n`,
           "utf-8"
         );
       }
@@ -522,7 +522,7 @@ export class ServerManager {
       } else {
         fs.writeFileSync(
           path.join(serverDir, "eula.txt"),
-          "# Aceptado desde CraftDock\neula=true\n",
+          "# Aceptado desde CraftUServer\neula=true\n",
           "utf-8"
         );
       }
@@ -779,7 +779,7 @@ export class ServerManager {
       eventBus.emit({
         type: "console_line",
         serverId,
-        line: `[CraftDock] Auto-apagado activado: ${record.autoShutdownMinutes} minutos sin jugadores conectados.`,
+        line: `[CraftUServer] Auto-apagado activado: ${record.autoShutdownMinutes} minutos sin jugadores conectados.`,
         timestamp: new Date().toISOString(),
       });
       void this.stopServer(serverId);
@@ -891,7 +891,7 @@ export class ServerManager {
     if (action.type === "accept_eula") {
       fs.writeFileSync(
         path.join(serverDir, "eula.txt"),
-        `# Aceptado desde CraftDock (${new Date().toISOString()})\neula=true\n`,
+        `# Aceptado desde CraftUServer (${new Date().toISOString()})\neula=true\n`,
         "utf-8"
       );
       const updated = this.db.updateServer(serverId, { eulaAccepted: true })!;
@@ -948,7 +948,7 @@ export class ServerManager {
     } else {
       lines.push(`🏠 IP en red local (LAN): ${lanAddress}`);
       lines.push(
-        `💡 (Activa playit.gg en "Conexión Remota" de CraftDock para compartir tu servidor por internet gratis)`
+        `💡 (Activa playit.gg en "Conexión Remota" de CraftUServer para compartir tu servidor por internet gratis)`
       );
     }
 

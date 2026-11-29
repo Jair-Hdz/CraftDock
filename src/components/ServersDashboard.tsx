@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Play,
   Square,
@@ -13,7 +13,17 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { ServerView, SystemInfo, TunnelStatus } from "../../shared/types";
+import { playMcSound } from "../lib/mcSound";
 import { Button, EngineBadge, StatusBadge } from "./ui/Primitives";
+
+const XP_PARTICLE_OFFSETS = [
+  { left: "14%", dx: "-14px", delay: "0ms" },
+  { left: "26%", dx: "8px", delay: "45ms" },
+  { left: "40%", dx: "-10px", delay: "85ms" },
+  { left: "54%", dx: "12px", delay: "30ms" },
+  { left: "68%", dx: "-8px", delay: "110ms" },
+  { left: "80%", dx: "14px", delay: "65ms" },
+];
 
 export function ServersDashboard({
   servers,
@@ -39,6 +49,41 @@ export function ServersDashboard({
   const runningCount = servers.filter((s) => s.status === "running" || s.status === "starting").length;
   const totalOnlinePlayers = servers.reduce((acc, s) => acc + s.metrics.onlinePlayers.length, 0);
 
+  // Trigger brief XP particle burst on cards that transition to "running"
+  const prevStatusRef = useRef<Record<string, ServerView["status"]>>({});
+  const [xpBurstIds, setXpBurstIds] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const newlyRunning: string[] = [];
+    for (const s of servers) {
+      const prev = prevStatusRef.current[s.id];
+      if (prev && prev !== "running" && s.status === "running") {
+        newlyRunning.push(s.id);
+      }
+      prevStatusRef.current[s.id] = s.status;
+    }
+    if (newlyRunning.length > 0) {
+      const now = Date.now();
+      setXpBurstIds((cur) => {
+        const next = { ...cur };
+        newlyRunning.forEach((id) => {
+          next[id] = now;
+        });
+        return next;
+      });
+      const timer = setTimeout(() => {
+        setXpBurstIds((cur) => {
+          const next = { ...cur };
+          newlyRunning.forEach((id) => {
+            if (next[id] === now) delete next[id];
+          });
+          return next;
+        });
+      }, 900);
+      return () => clearTimeout(timer);
+    }
+  }, [servers]);
+
   return (
     <div className="space-y-6 animate-fade-slide-up">
       {/* Header */}
@@ -49,7 +94,7 @@ export function ServersDashboard({
             Crea, edita y comparte servidores de Minecraft Java, Bedrock y Crossplay desde tu PC.
           </p>
         </div>
-        <Button onClick={onOpenCreate} size="lg">
+        <Button onClick={onOpenCreate} size="lg" enchant>
           <Plus className="w-4 h-4" />
           Nuevo Servidor
         </Button>
@@ -124,7 +169,7 @@ export function ServersDashboard({
             Bedrock), Fabric, Forge, Bedrock oficial o sube tu propio archivo <code className="font-mono text-emerald-300">.jar</code>.
           </p>
           <div className="mt-6">
-            <Button onClick={onOpenCreate} size="lg">
+            <Button onClick={onOpenCreate} size="lg" enchant>
               <Plus className="w-4 h-4" />
               Crear mi primer servidor
             </Button>
@@ -132,16 +177,36 @@ export function ServersDashboard({
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {servers.map((srv) => {
+          {servers.map((srv, idx) => {
             const isOnline = srv.status === "running" || srv.status === "starting";
+            const showXpBurst = Boolean(xpBurstIds[srv.id]);
             return (
               <div
                 key={srv.id}
-                className="group bg-surface border border-border-subtle hover:border-border-strong rounded-xl p-4 transition-all duration-150 flex flex-col justify-between gap-4"
+                style={{ animationDelay: `${Math.min(idx * 65, 260)}ms` }}
+                className={`group relative overflow-hidden bg-surface border border-border-subtle hover:border-emerald-mc/80 rounded-xl p-4 transition-all duration-150 flex flex-col justify-between gap-4 animate-block-place ${
+                  srv.status === "crashed" ? "animate-damage-shake border-red-500/70" : ""
+                }`}
               >
+                {showXpBurst &&
+                  XP_PARTICLE_OFFSETS.map((p, i) => (
+                    <span
+                      key={i}
+                      className="mc-xp-particle"
+                      style={
+                        {
+                          left: p.left,
+                          top: "52%",
+                          animationDelay: p.delay,
+                          "--dx": p.dx,
+                        } as React.CSSProperties
+                      }
+                      aria-hidden="true"
+                    />
+                  ))}
                 <div className="flex items-start gap-3.5">
                   {/* Server Icon */}
-                  <div className="w-12 h-12 rounded-lg bg-elevated border border-border-subtle overflow-hidden shrink-0 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-lg bg-[#141518] border-2 border-[#0d0e11] overflow-hidden shrink-0 flex items-center justify-center">
                     {srv.hasIcon ? (
                       <img
                         src={`/api/servers/${srv.id}/icon?t=${encodeURIComponent(srv.updatedAt)}`}
@@ -149,7 +214,7 @@ export function ServersDashboard({
                         className="w-full h-full object-cover"
                       />
                     ) : (
-                      <span className="font-mono font-bold text-lg text-emerald-400">
+                      <span className="font-mc font-bold text-lg text-[#89f55b]">
                         {srv.name.slice(0, 2).toUpperCase()}
                       </span>
                     )}
@@ -158,8 +223,12 @@ export function ServersDashboard({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <button
-                        onClick={() => onSelectServer(srv.id)}
-                        className="text-base font-semibold text-text-primary hover:text-emerald-400 transition-colors truncate text-left"
+                        onClick={() => {
+                          playMcSound("click");
+                          onSelectServer(srv.id);
+                        }}
+                        className="font-inter text-base font-bold text-text-primary hover:text-[#89f55b] transition-colors truncate text-left"
+                        style={{ textShadow: "1px 1px 0 rgba(0,0,0,0.55)" }}
                       >
                         {srv.name}
                       </button>
@@ -168,7 +237,7 @@ export function ServersDashboard({
 
                     <div className="flex flex-wrap items-center gap-2 mt-1.5">
                       <EngineBadge engine={srv.engine} crossplay={srv.crossplayEnabled} />
-                      <span className="text-xs font-mono text-text-secondary bg-elevated px-2 py-0.5 rounded-md border border-border-subtle">
+                      <span className="text-xs font-mono text-text-secondary bg-[#141518] px-2 py-0.5 rounded-md border border-border-subtle">
                         v{srv.mcVersion}
                       </span>
                       <span className="text-xs text-text-muted">
@@ -177,7 +246,7 @@ export function ServersDashboard({
                     </div>
 
                     {srv.lastCrash && srv.status === "crashed" && (
-                      <div className="mt-2.5 flex items-center gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg px-2.5 py-1.5">
+                      <div className="mt-2.5 flex items-center gap-2 text-xs text-red-200 bg-red-950/60 border border-red-500/50 rounded-lg px-2.5 py-1.5 animate-damage-shake">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                         <span className="truncate">{srv.lastCrash.title}</span>
                       </div>

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const CRAFTDOCK_USER_AGENT =
-  "CraftDock/1.0.0 (Windows Local Minecraft Manager; https://github.com/craftdock)";
+  "CraftUServer/1.1.0 (Windows Local Minecraft Manager; https://github.com/Jair-Hdz/CraftDock)";
 
 const BROWSER_USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

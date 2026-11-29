@@ -35,12 +35,12 @@ export async function installCrossplayPlugins(
 
   if (!fs.existsSync(geyserConfigPath)) {
     const configYaml = [
-      "# Configuración generada automáticamente por CraftDock para Crossplay",
+      "# Configuración generada automáticamente por CraftUServer para Crossplay",
       "bedrock:",
       "  address: 0.0.0.0",
       `  port: ${bedrockUdpPort}`,
       "  clone-remote-port: false",
-      '  motd1: "Servidor Crossplay CraftDock"',
+      '  motd1: "Servidor Crossplay CraftUServer"',
       '  motd2: "Java + Bedrock"',
       "remote:",
       "  address: auto",
