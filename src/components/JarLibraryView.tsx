@@ -130,7 +130,7 @@ export function JarLibraryView({
             <code className="font-mono text-emerald-300">.jar</code> (Purpur, Spigot, Mohist, etc.).
           </p>
         </div>
-        <div className="inline-flex bg-surface border border-border-subtle rounded-lg p-1 self-start">
+        <div className="inline-flex flex-wrap items-center gap-1 bg-surface border border-border-subtle rounded-lg p-1 self-start">
           {[
             { id: "local", label: `Guardados (${jars.length})` },
             { id: "official", label: "Catálogo Oficial" },
@@ -142,10 +142,10 @@ export function JarLibraryView({
                 playMcSound("click");
                 setTab(t.id as any);
               }}
-              className={`px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`px-3 py-1.5 text-xs font-bold tracking-[0.025em] whitespace-nowrap shrink-0 transition-colors ${
                 tab === t.id
-                  ? "mc-btn-3d mc-btn-primary"
-                  : "text-text-secondary hover:text-text-primary"
+                  ? "mc-btn-3d mc-btn-primary m-[2px]"
+                  : "text-text-secondary hover:text-text-primary border-2 border-transparent"
               }`}
             >
               {t.label}

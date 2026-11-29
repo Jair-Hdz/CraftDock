@@ -30,7 +30,7 @@ export function Button({
   silent?: boolean;
 }) {
   const base =
-    "inline-flex items-center justify-center gap-2 font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-mc/80 disabled:opacity-50 disabled:pointer-events-none select-none";
+    "inline-flex items-center justify-center gap-2 shrink-0 font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-mc/80 disabled:opacity-50 disabled:pointer-events-none select-none";
   const variants = {
     primary: "mc-btn-3d mc-btn-primary",
     secondary: "mc-btn-3d mc-btn-secondary",

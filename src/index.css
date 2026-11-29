@@ -91,7 +91,7 @@
   font-weight: 700;
   letter-spacing: 0.025em;
   position: relative;
-  overflow: hidden;
+  flex-shrink: 0;
   border: none;
   border-radius: 0px;
   box-shadow:
@@ -157,6 +157,10 @@
 }
 
 /* Enchantment Glint (only on Primary CTA "+ Nuevo Servidor") */
+.mc-btn-enchant {
+  overflow: hidden;
+}
+
 .mc-btn-enchant::after {
   content: "";
   position: absolute;

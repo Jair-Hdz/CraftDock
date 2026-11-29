@@ -383,7 +383,7 @@ export function ServerDetailView({
       </div>
 
       {/* Tabs navigation */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b-2 border-border-subtle">
+      <div className="flex flex-wrap items-center gap-1.5 pb-2.5 border-b-2 border-border-subtle">
         {[
           { id: "console", label: "Consola y Resumen", icon: Terminal },
           { id: "settings", label: "Ajustes y .JAR", icon: Settings },
@@ -402,14 +402,14 @@ export function ServerDetailView({
                 playMcSound("click");
                 setTab(item.id as DetailTab);
               }}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-sm font-bold whitespace-nowrap transition-colors ${
+              className={`inline-flex items-center gap-2 px-3 py-1.5 text-sm font-bold tracking-[0.025em] whitespace-nowrap shrink-0 transition-colors ${
                 active
-                  ? "mc-btn-3d mc-btn-primary"
+                  ? "mc-btn-3d mc-btn-primary m-[2px]"
                   : "text-text-secondary hover:text-text-primary hover:bg-surface border-2 border-transparent"
               }`}
             >
-              <Icon className="w-4 h-4" />
-              {item.label}
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{item.label}</span>
             </button>
           );
         })}
