@@ -4,6 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { CraftDockDB } from "../server/db/database";
 import {
+  extractPlayitAddresses,
+  parsePlayitDaemonLog,
+} from "../server/services/tunnelManager";
+import {
   createServerBackup,
   enforceBackupRetention,
   regenerateServerWorld,
@@ -460,5 +464,32 @@ describe("NeoForge, Modpacks directos y Datapacks", () => {
     expect(db.listBackups(srvRecord.id).length).toBe(1);
 
     db.close();
+  });
+});
+
+describe("Conexión Remota (playit.gg): detección de dominios y diagnóstico de puertos", () => {
+  test("extrae dominios playit.gg incluyendo .tun.ply.gg, .gl.joinmc.link y .gl.at.ply.gg", () => {
+    expect(
+      extractPlayitAddresses("tunnel ready at stallion-henri.tun.ply.gg -> 127.0.0.1:25567")
+    ).toEqual(["stallion-henri.tun.ply.gg"]);
+    expect(
+      extractPlayitAddresses(
+        "Java: amigos.gl.joinmc.link | Bedrock: amigos.gl.at.ply.gg:19132"
+      )
+    ).toEqual(["amigos.gl.joinmc.link", "amigos.gl.at.ply.gg:19132"]);
+  });
+
+  test("parsea playitd.log para detectar túneles, verificación y puertos locales configurados", () => {
+    const sampleLog = [
+      '2026-11-28T08:33:35Z INFO playitd::daemon: playit connected; tunnels loaded tunnel_count=2 pending_tunnel_count=0 account_status="verified"',
+      "2026-11-28T08:34:04Z ERROR playit_agent_core: timed out connecting origin_addr=127.0.0.1:25565 tunnel_id=5194709",
+      "2026-11-28T08:35:00Z INFO playit: forwarding stallion-henri.tun.ply.gg -> origin_addr=127.0.0.1:25568",
+    ].join("\n");
+
+    const parsed = parsePlayitDaemonLog(sampleLog);
+    expect(parsed.tunnelCount).toBe(2);
+    expect(parsed.verified).toBe(true);
+    expect(parsed.detectedLocalPorts).toEqual([25565, 25568]);
+    expect(parsed.detectedAddresses).toEqual(["stallion-henri.tun.ply.gg"]);
   });
 });

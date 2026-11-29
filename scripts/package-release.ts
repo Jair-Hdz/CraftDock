@@ -1,11 +1,16 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { downloadFile, fetchJson } from "../server/utils/http";
 import { createZipArchive } from "../server/utils/zip";
 
 const ROOT = process.cwd();
 const DIST_DIR = path.join(ROOT, "dist");
 const EXE_PATH = path.join(DIST_DIR, "CraftDock.exe");
+const PLAYIT_MSI_PATH = path.join(DIST_DIR, "playit-windows-x86_64-signed.msi");
+const PLAYIT_RELEASES_API =
+  "https://api.github.com/repos/playit-cloud/playit-agent/releases/latest";
+
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf-8"));
 const VERSION = PKG.version || "1.0.0";
 const ZIP_NAME = `CraftDock-v${VERSION}-Windows-x64.zip`;
@@ -23,9 +28,47 @@ if (!fs.existsSync(EXE_PATH)) {
   }
 }
 
-console.log("[package] Calculando SHA-256 de CraftDock.exe...");
-const exeBytes = fs.readFileSync(EXE_PATH);
-const exeSha256 = crypto.createHash("sha256").update(exeBytes).digest("hex");
+// Download official signed playit.gg Windows installer (.msi) with GUI launcher + service
+if (!fs.existsSync(PLAYIT_MSI_PATH)) {
+  console.log("[package] Descargando instalador oficial firmado de playit.gg (.msi)...");
+  const release = await fetchJson<{
+    tag_name?: string;
+    assets: Array<{ name: string; browser_download_url: string }>;
+  }>(PLAYIT_RELEASES_API);
+
+  const msiAsset =
+    release.assets?.find((a) => a.name.toLowerCase() === "playit-windows-x86_64-signed.msi") ||
+    release.assets?.find(
+      (a) =>
+        a.name.toLowerCase().includes("windows") &&
+        a.name.toLowerCase().includes("x86_64") &&
+        a.name.toLowerCase().endsWith(".msi")
+    );
+
+  if (!msiAsset?.browser_download_url) {
+    throw new Error(
+      "No se encontró playit-windows-x86_64-signed.msi en GitHub Releases de playit-agent."
+    );
+  }
+
+  await downloadFile({
+    url: msiAsset.browser_download_url,
+    destPath: PLAYIT_MSI_PATH,
+  });
+  console.log(
+    `[package] playit.gg MSI descargado (${release.tag_name || "latest"}): ${msiAsset.name}`
+  );
+}
+
+console.log("[package] Calculando SHA-256 de CraftDock.exe e Instalar-playit.gg.msi...");
+const exeSha256 = crypto
+  .createHash("sha256")
+  .update(fs.readFileSync(EXE_PATH))
+  .digest("hex");
+const playitSha256 = crypto
+  .createHash("sha256")
+  .update(fs.readFileSync(PLAYIT_MSI_PATH))
+  .digest("hex");
 
 const leemeTxt = [
   "====================================================================",
@@ -34,8 +77,8 @@ const leemeTxt = [
   "",
   "¡Gracias por usar CraftDock!",
   "Con esta app puedes crear, editar y compartir servidores de Minecraft",
-  "Java (Vanilla, Paper, Fabric, Forge, .jar propios), Bedrock oficial",
-  "y Crossplay (Java + Bedrock juntos) directo desde tu PC en Windows.",
+  "Java (Vanilla, Paper, Fabric, NeoForge, Forge, .jar propios), Bedrock",
+  "oficial y Crossplay (Java + Bedrock juntos) directo desde tu PC.",
   "",
   "--------------------------------------------------------------------",
   "1. COMO EMPEZAR (3 PASOS)",
@@ -50,27 +93,61 @@ const leemeTxt = [
   "necesita cada servidor (Java 8, 17, 21 o 25) desde Eclipse Adoptium.",
   "",
   "--------------------------------------------------------------------",
-  "2. AVISOS NORMALES DE WINDOWS LA PRIMERA VEZ",
+  "2. CONEXION REMOTA GRATIS CON PLAYIT.GG (INCLUIDO EN ESTA CARPETA)",
+  "--------------------------------------------------------------------",
+  "Esta carpeta incluye el instalador oficial firmado de playit.gg:",
+  "   -> Instalar-playit.gg.msi  (instala el servicio + Lanzador visual)",
+  "",
+  "Tus amigos NO necesitan instalar playit.gg ni CraftDock, solo Minecraft.",
+  "",
+  "PASO A PASO PARA CONFIGURARLO 100% GRATIS ($0, SIN TARJETA):",
+  "1) Instala playit.gg:",
+  "   - Haz doble clic en 'Instalar-playit.gg.msi' (o usa el botón",
+  "     'Instalar playit.gg' dentro de CraftDock -> Conexión Remota).",
+  "   - Sigue el asistente: Siguiente -> Instalar -> Finalizar.",
+  "",
+  "2) Vincula tu cuenta gratis:",
+  "   - Abre el Lanzador de playit.gg (desde el Menú Inicio o con el",
+  "     botón 'Abrir Lanzador playit.gg' en CraftDock).",
+  "   - Inicia sesión o crea una cuenta gratuita en playit.gg (NO pide",
+  "     tarjeta de crédito; el plan Free $0 incluye hasta 4 puertos).",
+  "",
+  "3) Crea tu túnel de Minecraft GRATIS (evita las opciones de pago):",
+  "   - Entra a https://playit.gg/account/tunnels y pulsa 'Add Tunnel'.",
+  "   - En 'Region': deja 'Global Anycast (Free)'.",
+  "     (NO elijas 'Regional', esa opción es Premium de pago).",
+  "   - En 'Tunnel Type': elige 'Minecraft Java (TCP)' para Java o",
+  "     'Minecraft Bedrock (UDP)' para Bedrock / Crossplay.",
+  "     (NO elijas 'Generic TCP' ni 'Custom Domain', son de pago).",
+  "   - Pulsa 'Add Tunnel' y copia la dirección que te asigna",
+  "     (por ejemplo: algo.tun.ply.gg o algo.gl.joinmc.link).",
+  "",
+  "4) Haz coincidir el puerto local (MUY IMPORTANTE):",
+  "   - Por defecto playit.gg envía al puerto local 25565 (Java) o",
+  "     19132 (Bedrock).",
+  "   - Si creaste varios servidores en CraftDock, el segundo o tercero",
+  "     tendrá puerto 25566, 25567, 25568, etc.",
+  "   - En CraftDock -> Conexión Remota tienes un botón en 1 clic:",
+  "     'Usar puerto 25565' para igualarlo al instante (o puedes poner",
+  "     el puerto exacto de tu servidor en playit.gg -> Local Port).",
+  "   - Pega tu dirección de playit.gg en tu servidor y pulsa Guardar.",
+  "",
+  "5) Consejo para jugar con 0 lag:",
+  "   - TÚ (en la misma PC donde corre el servidor) conéctate siempre",
+  "     con 'localhost:<puerto>' (ejemplo: localhost:25565).",
+  "   - TUS AMIGOS se conectan con la dirección de playit.gg.",
+  "",
+  "--------------------------------------------------------------------",
+  "3. AVISOS NORMALES DE WINDOWS LA PRIMERA VEZ",
   "--------------------------------------------------------------------",
   "- SmartScreen ('Windows protegió su PC'):",
-  "  Como es una app independiente sin firma comercial de pago, Windows",
-  "  muestra este aviso la primera vez. Haz clic en:",
+  "  Como CraftDock es una app independiente sin firma comercial de pago,",
+  "  Windows muestra este aviso la primera vez. Haz clic en:",
   "  'Más información' -> 'Ejecutar de todas formas'.",
   "",
   "- Firewall de Windows:",
   "  Al encender tu primer servidor de Minecraft, Windows preguntará si",
   "  permites acceso a la red. Elige 'Permitir acceso'.",
-  "",
-  "--------------------------------------------------------------------",
-  "3. COMO JUGAR CON AMIGOS DE OTROS LADOS DEL PAIS",
-  "--------------------------------------------------------------------",
-  "- Tus amigos NO necesitan descargar CraftDock.exe para entrar a tu",
-  "  servidor, solo su Minecraft normal.",
-  "- Dentro de CraftDock, entra a 'Conexión Remota (playit.gg)',",
-  "  instala y enciende el agente con 1 clic y vincula tu cuenta gratis.",
-  "- No tienes que abrir puertos en tu router ni dar tu IP real.",
-  "- Usa el botón 'Invitar Amigos' para copiar el mensaje listo para",
-  "  pegar en Discord o WhatsApp.",
   "",
   "--------------------------------------------------------------------",
   "4. DONDE SE GUARDAN TUS MUNDOS Y COMO CERRAR SIN CORROMPERLOS",
@@ -88,19 +165,10 @@ const leemeTxt = [
   "  Nadie desde internet o tu Wi-Fi puede acceder a tu panel.",
   "- IP oculta: al usar playit.gg tu IP residencial no se expone y no",
   "  abres puertos en tu router.",
-  "- Fuentes oficiales verificadas: CraftDock no incluye archivos",
-  "  modificados ni piratas; descarga directo desde Mojang (SHA-1),",
-  "  PaperMC v3 (SHA-256), Fabric Meta, Forge Maven, GeyserMC,",
-  "  Minecraft.net (Bedrock), Modrinth (SHA-1), Eclipse Adoptium y",
-  "  GitHub Releases oficial de playit.gg.",
-  "- Sin telemetría ni permisos de Administrador.",
-  "- Seguridad en archivos y ZIPs: protege contra Path Traversal y",
-  "  Zip-Slip (ningún archivo puede salirse de la carpeta del servidor).",
-  "- Consejo si usas modo No-Premium (online-mode=false): activa la",
-  "  Whitelist o instala un plugin de contraseña (AuthMe/LoginSecurity)",
-  "  desde Modrinth para proteger cuentas OP.",
-  "- Consejo sobre mods/.jar personalizados: sube solo archivos .jar",
-  "  de fuentes confiables (como Modrinth).",
+  "- Fuentes oficiales verificadas: Mojang (SHA-1), PaperMC v3 (SHA-256),",
+  "  Fabric Meta, Forge Maven, NeoForge Maven, GeyserMC, Minecraft.net,",
+  "  Modrinth (SHA-1), Eclipse Adoptium y GitHub Releases oficial de",
+  "  playit-cloud/playit-agent (instalador firmado).",
   "",
   "--------------------------------------------------------------------",
   "6. REQUISITOS DEL SISTEMA",
@@ -115,6 +183,7 @@ const sha256Sums = [
   `# Verificación de integridad SHA-256 — CraftDock v${VERSION}`,
   "# En PowerShell puedes comprobarlo con: Get-FileHash .\\CraftDock.exe -Algorithm SHA256",
   `${exeSha256}  CraftDock.exe`,
+  `${playitSha256}  Instalar-playit.gg.msi`,
   "",
 ].join("\r\n");
 
@@ -131,12 +200,14 @@ const licenciaTxt = [
   "   el usuario acepta cumplir el Acuerdo de Licencia de Usuario Final",
   "   (EULA) de Mojang disponible en: https://aka.ms/MinecraftEULA",
   "",
-  "3. Componentes descargados de terceros:",
-  "   Los archivos de servidor (Vanilla, Paper, Fabric, Forge, Geyser,",
-  "   Floodgate, Bedrock), runtimes de Java (Eclipse Temurin / Adoptium),",
-  "   mods/plugins (Modrinth) y el agente de túnel (playit.gg) son",
-  "   descargados directamente desde sus proveedores oficiales y se rigen",
-  "   por las licencias de sus respectivos autores.",
+  "3. Componentes incluidos / descargados de terceros:",
+  "   - Instalar-playit.gg.msi corresponde al instalador oficial firmado",
+  "     de playit-cloud/playit-agent (playit.gg).",
+  "   - Los archivos de servidor (Vanilla, Paper, Fabric, Forge, NeoForge,",
+  "     Geyser, Floodgate, Bedrock), runtimes de Java (Eclipse Temurin /",
+  "     Adoptium) y mods/plugins/datapacks (Modrinth) son descargados",
+  "     directamente desde sus proveedores oficiales y se rigen por las",
+  "     licencias de sus respectivos autores.",
   "",
 ].join("\r\n");
 
@@ -147,6 +218,11 @@ const zipBytes = await createZipArchive(
     {
       sourcePath: EXE_PATH,
       archiveName: "CraftDock/CraftDock.exe",
+      isDirectory: false,
+    },
+    {
+      sourcePath: PLAYIT_MSI_PATH,
+      archiveName: "CraftDock/Instalar-playit.gg.msi",
       isDirectory: false,
     },
   ],
@@ -161,3 +237,4 @@ console.log(
   `[package] ¡Paquete listo! ${ZIP_PATH} (${(zipBytes / (1024 * 1024)).toFixed(1)} MB)`
 );
 console.log(`[package] SHA-256 CraftDock.exe: ${exeSha256}`);
+console.log(`[package] SHA-256 Instalar-playit.gg.msi: ${playitSha256}`);

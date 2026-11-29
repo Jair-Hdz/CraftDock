@@ -204,12 +204,20 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
       return json({ ok: true });
     }
 
-    // ---- Tunnel (playit.gg) ----
+    // ---- Tunnel (playit.gg oficial) ----
     if (pathname === "/api/tunnel" && method === "GET") {
       return json({ tunnel: ctx.tunnelManager.getStatus() });
     }
+    if (pathname === "/api/tunnel/refresh" && method === "POST") {
+      const tunnel = await ctx.tunnelManager.refreshStatus();
+      return json({ tunnel });
+    }
     if (pathname === "/api/tunnel/install" && method === "POST") {
-      const tunnel = await ctx.tunnelManager.installBinary();
+      const tunnel = await ctx.tunnelManager.installOfficialInstaller();
+      return json({ tunnel });
+    }
+    if (pathname === "/api/tunnel/launch-gui" && method === "POST") {
+      const tunnel = await ctx.tunnelManager.launchGui();
       return json({ tunnel });
     }
     if (pathname === "/api/tunnel/start" && method === "POST") {

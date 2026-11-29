@@ -190,7 +190,7 @@ export function SystemSettingsView({
           <h2 className="text-base font-semibold text-red-200">Cierre Seguro de CraftDock</h2>
           <p className="text-xs text-red-200/80 mt-0.5">
             Envía <code className="font-mono">save-all</code> y <code className="font-mono">stop</code>{" "}
-            a todos los servidores encendidos y apaga el túnel playit.gg antes de salir, evitando
+            a todos los servidores encendidos y apaga los túneles remotos antes de salir, evitando
             mundos corruptos.
           </p>
         </div>

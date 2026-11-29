@@ -947,7 +947,9 @@ export class ServerManager {
       lines.push(`🌐 IP para conectar (Java / Internet): ${view.tunnelAddress}`);
     } else {
       lines.push(`🏠 IP en red local (LAN): ${lanAddress}`);
-      lines.push(`💡 (Activa el túnel playit.gg en CraftDock para compartir IP a todo el país)`);
+      lines.push(
+        `💡 (Activa playit.gg en "Conexión Remota" de CraftDock para compartir tu servidor por internet gratis)`
+      );
     }
 
     if (view.crossplayEnabled && view.tunnelBedrockAddress) {

@@ -102,7 +102,7 @@ export function ServersDashboard({
                   ? "Falta vincular cuenta"
                   : tunnel?.installed
                   ? "Detenido"
-                  : "Sin activar"}
+                  : "Instalar (1 clic)"}
               </p>
             </div>
           </div>

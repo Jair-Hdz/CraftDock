@@ -344,6 +344,7 @@ export function App() {
               tunnel={tunnel}
               servers={servers}
               onRefresh={refreshAll}
+              onCopyInvite={handleCopyInvite}
               onToast={addToast}
             />
           ) : (

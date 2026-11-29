@@ -71,9 +71,12 @@ export const api = {
   },
   deleteJar: (id: string) => apiFetch<{ ok: boolean }>(`/api/jars/${id}`, { method: "DELETE" }),
 
-  // Tunnel
+  // Tunnel (playit.gg oficial)
   getTunnel: () => apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel"),
+  refreshTunnel: () => apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel/refresh", { method: "POST" }),
   installTunnel: () => apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel/install", { method: "POST" }),
+  launchPlayitGui: () =>
+    apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel/launch-gui", { method: "POST" }),
   startTunnel: () => apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel/start", { method: "POST" }),
   stopTunnel: () => apiFetch<{ tunnel: TunnelStatus }>("/api/tunnel/stop", { method: "POST" }),
 

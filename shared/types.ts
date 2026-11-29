@@ -217,10 +217,15 @@ export interface FileEntry {
 
 export interface TunnelStatus {
   installed: boolean;
+  serviceInstalled: boolean;
+  guiInstalled: boolean;
+  secretConfigured: boolean;
+  tunnelCount: number;
   running: boolean;
   state: "not_installed" | "stopped" | "starting" | "unclaimed" | "connected" | "error";
   claimUrl: string | null;
   detectedAddresses: string[];
+  detectedLocalPorts: number[];
   recentLogs: string[];
   errorMessage: string | null;
 }
