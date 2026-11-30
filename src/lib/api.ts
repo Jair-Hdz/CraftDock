@@ -1,10 +1,12 @@
 import type {
   BackupRecord,
+  CurseForgeInspectResult,
   DatapackItem,
   FileEntry,
   GlobalSettings,
   JarLibraryItem,
   ModItem,
+  ModpackEngine,
   ModpackVersionOption,
   ModrinthSearchHit,
   PlayersState,
@@ -110,6 +112,49 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  inspectCurseForgeZip: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return apiFetch<{ inspection: CurseForgeInspectResult }>("/api/modpacks/curseforge/inspect", {
+      method: "POST",
+      body: form,
+    });
+  },
+  createServerFromCurseForgeZip: (payload: {
+    file: File;
+    name: string;
+    engine: ModpackEngine;
+    mcVersion: string;
+    ramMinMb: number;
+    ramMaxMb: number;
+    onlineMode: boolean;
+    gamemode: string;
+    difficulty: string;
+    eulaAccepted: boolean;
+  }) => {
+    const form = new FormData();
+    form.append("file", payload.file);
+    form.append("name", payload.name);
+    form.append("engine", payload.engine);
+    form.append("mcVersion", payload.mcVersion);
+    form.append("ramMinMb", String(payload.ramMinMb));
+    form.append("ramMaxMb", String(payload.ramMaxMb));
+    form.append("onlineMode", String(payload.onlineMode));
+    form.append("gamemode", payload.gamemode);
+    form.append("difficulty", payload.difficulty);
+    form.append("eulaAccepted", String(payload.eulaAccepted));
+    return apiFetch<{
+      server: ServerView;
+      packName: string;
+      extractedFiles: number;
+      modCount: number;
+      configCount: number;
+      skippedScripts: number;
+    }>("/api/servers/from-curseforge-zip", {
+      method: "POST",
+      body: form,
+    });
+  },
 
   // Servers
   listServers: () => apiFetch<{ servers: ServerView[] }>("/api/servers"),

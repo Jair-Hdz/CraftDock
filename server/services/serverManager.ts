@@ -4,6 +4,7 @@ import path from "node:path";
 import type {
   CrashDiagnosis,
   JarLibraryItem,
+  ModpackEngine,
   RuntimeMetrics,
   ServerEngine,
   ServerRecord,
@@ -15,6 +16,10 @@ import { eventBus } from "../utils/eventBus";
 import { extractZipArchive } from "../utils/zip";
 import { createServerBackup } from "./backupService";
 import { analyzeCrashLogs } from "./crashAnalyzer";
+import {
+  extractCurseForgeServerPack,
+  inspectCurseForgeZip,
+} from "./curseforgePackService";
 import { downloadOfficialJarToLibrary } from "./jarLibraryService";
 import {
   buildDefaultProperties,
@@ -401,6 +406,184 @@ export class ServerManager {
       server: this.getServerView(server.id) || server,
       ...packResult,
     };
+  }
+
+  async createServerFromCurseForgeZip(input: {
+    zipPath: string;
+    originalFileName: string;
+    name?: string;
+    engine?: ModpackEngine | null;
+    mcVersion?: string | null;
+    ramMinMb?: number;
+    ramMaxMb?: number;
+    onlineMode?: boolean;
+    gamemode?: string;
+    difficulty?: string;
+    maxPlayers?: number;
+    eulaAccepted: boolean;
+  }): Promise<{
+    server: ServerView;
+    packName: string;
+    extractedFiles: number;
+    modCount: number;
+    configCount: number;
+    skippedScripts: number;
+  }> {
+    if (!input.eulaAccepted) {
+      throw new Error(
+        "Debes aceptar el EULA de Minecraft para crear un servidor con un Server Pack."
+      );
+    }
+
+    const taskId = `cfpack-create-${crypto.randomUUID().slice(0, 6)}`;
+    eventBus.emitProgress({
+      taskId,
+      scope: "server",
+      title: "Validando Server Pack de CurseForge (.zip)...",
+      detail: "Comprobando estructura y seguridad del archivo ZIP...",
+      percent: 5,
+      status: "running",
+    });
+
+    let createdServerId: string | null = null;
+    let createdServerDir: string | null = null;
+
+    try {
+      const inspection = await inspectCurseForgeZip(input.zipPath, input.originalFileName);
+      if (!inspection.valid || inspection.kind !== "server_pack") {
+        throw new Error(
+          inspection.error || "El archivo ZIP no es un Server Pack de CurseForge válido."
+        );
+      }
+
+      const finalEngine = (input.engine || inspection.detectedEngine) as ModpackEngine | null;
+      const finalMcVersion = (input.mcVersion?.trim() || inspection.detectedMcVersion || "").trim();
+
+      if (finalEngine !== "forge" && finalEngine !== "neoforge" && finalEngine !== "fabric") {
+        throw new Error(
+          "No se pudo detectar el tipo de servidor (Forge, NeoForge o Fabric). Selecciónalo manualmente antes de crear el servidor."
+        );
+      }
+      if (!finalMcVersion) {
+        throw new Error(
+          "No se pudo detectar la versión de Minecraft del Server Pack. Selecciónala manualmente antes de crear el servidor."
+        );
+      }
+
+      const serverName = input.name?.trim() || inspection.suggestedName || "Servidor CurseForge";
+      const matchedDetection =
+        finalEngine === inspection.detectedEngine &&
+        finalMcVersion === inspection.detectedMcVersion;
+      const detectedBuild = matchedDetection ? inspection.detectedLoaderVersion || undefined : undefined;
+
+      const baseCreateInput: CreateServerInput = {
+        name: serverName,
+        engine: finalEngine,
+        mcVersion: finalMcVersion,
+        build: detectedBuild,
+        ramMinMb: input.ramMinMb ?? 2048,
+        ramMaxMb: input.ramMaxMb ?? 4096,
+        onlineMode: input.onlineMode ?? false,
+        gamemode: input.gamemode || "survival",
+        difficulty: input.difficulty || "normal",
+        maxPlayers: input.maxPlayers ?? 20,
+        eulaAccepted: true,
+      };
+
+      let server: ServerView;
+      try {
+        server = await this.createServer(baseCreateInput);
+      } catch (firstErr) {
+        if (!detectedBuild) throw firstErr;
+        // If the exact detected loader build is unavailable on official Maven, fall back to recommended/latest
+        server = await this.createServer({ ...baseCreateInput, build: undefined });
+      }
+
+      createdServerId = server.id;
+      createdServerDir = this.getServerDir(server.id);
+
+      eventBus.emitProgress({
+        taskId,
+        scope: "server",
+        title: `Extrayendo mods y configuración de "${serverName}"...`,
+        detail: `${inspection.modCount} mods y ${inspection.configCount} archivos de configuración...`,
+        percent: 65,
+        status: "running",
+      });
+
+      const extractResult = await extractCurseForgeServerPack(
+        input.zipPath,
+        createdServerDir,
+        inspection,
+        (detail, pct) => {
+          eventBus.emitProgress({
+            taskId,
+            scope: "server",
+            title: `Importando "${serverName}"...`,
+            detail,
+            percent: Math.min(95, 65 + Math.round(pct * 0.3)),
+            status: "running",
+          });
+        }
+      );
+
+      // Preserve modpack-specific server.properties keys (e.g. level-type, allow-flight)
+      // while applying CraftUServer's assigned port and user-selected basic settings
+      writeServerProperties(createdServerDir, finalEngine, {
+        serverPort: server.port,
+        motd: serverName,
+        onlineMode: input.onlineMode ?? false,
+        gamemode: input.gamemode || "survival",
+        difficulty: input.difficulty || "normal",
+        maxPlayers: input.maxPlayers ?? 20,
+      });
+
+      fs.writeFileSync(
+        path.join(createdServerDir, "eula.txt"),
+        `# Aceptado por el usuario desde CraftUServer (${new Date().toISOString()})\neula=true\n`,
+        "utf-8"
+      );
+
+      eventBus.emitProgress({
+        taskId,
+        scope: "server",
+        title: `¡Servidor "${serverName}" listo!`,
+        detail: `${extractResult.modCount} mods y ${extractResult.configCount} archivos de configuración instalados (${finalEngine.toUpperCase()} ${finalMcVersion}).`,
+        percent: 100,
+        status: "done",
+      });
+
+      return {
+        server: this.getServerView(server.id) || server,
+        packName: inspection.suggestedName || serverName,
+        ...extractResult,
+      };
+    } catch (err: any) {
+      // Full atomic rollback so no half-created server remains in DB or on disk
+      if (createdServerId) {
+        try {
+          this.db.deleteServer(createdServerId);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      if (createdServerDir) {
+        try {
+          fs.rmSync(createdServerDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+      eventBus.emitProgress({
+        taskId,
+        scope: "server",
+        title: "Error importando Server Pack de CurseForge",
+        detail: err?.message || "No se pudo importar el Server Pack.",
+        percent: 0,
+        status: "error",
+      });
+      throw err;
+    }
   }
 
   async installModpackOnExistingServer(

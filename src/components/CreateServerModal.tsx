@@ -12,16 +12,22 @@ import {
   Flame,
   FolderArchive,
   Search,
+  Upload,
+  AlertTriangle,
+  FileArchive,
 } from "lucide-react";
 import type {
+  CurseForgeInspectResult,
   JarLibraryItem,
+  ModpackEngine,
   ModpackVersionOption,
   ModrinthSearchHit,
   RemoteVersionOption,
   ServerEngine,
   SystemInfo,
 } from "../../shared/types";
-import { api } from "../lib/api";
+import { api, formatBytes } from "../lib/api";
+import { playMcSound } from "../lib/mcSound";
 import { Button, Modal, RamSelector } from "./ui/Primitives";
 
 type CreateChoice = ServerEngine | "crossplay" | "modpack";
@@ -51,8 +57,8 @@ const ENGINE_CARDS: EngineCardDef[] = [
   },
   {
     id: "modpack",
-    title: "Modpack Directo (Modrinth)",
-    desc: "Busca un modpack y CraftUServer instala motor, Java y mods en 1 clic.",
+    title: "Modpack Directo",
+    desc: "Busca en Modrinth o importa un Server Pack de CurseForge (.zip).",
     icon: <FolderArchive className="w-5 h-5 text-emerald-400" />,
     tag: "1 Clic",
   },
@@ -129,7 +135,8 @@ export function CreateServerModal({
   const [eulaAccepted, setEulaAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Direct Modrinth Modpack state
+  // Direct Modpack state (Modrinth + CurseForge ZIP)
+  const [modpackSource, setModpackSource] = useState<"modrinth" | "curseforge">("modrinth");
   const [modpackQuery, setModpackQuery] = useState("");
   const [modpackLoaderFilter, setModpackLoaderFilter] = useState<"" | "fabric" | "forge" | "neoforge">("");
   const [modpackHits, setModpackHits] = useState<ModrinthSearchHit[]>([]);
@@ -138,6 +145,17 @@ export function CreateServerModal({
   const [packVersions, setPackVersions] = useState<ModpackVersionOption[]>([]);
   const [loadingPackVersions, setLoadingPackVersions] = useState(false);
   const [selectedPackVersionId, setSelectedPackVersionId] = useState("");
+
+  // CurseForge Server Pack (.zip) import state
+  const [cfFile, setCfFile] = useState<File | null>(null);
+  const [cfInspecting, setCfInspecting] = useState(false);
+  const [cfInspection, setCfInspection] = useState<CurseForgeInspectResult | null>(null);
+  const [cfError, setCfError] = useState<string | null>(null);
+  const [cfEngine, setCfEngine] = useState<ModpackEngine | "">("");
+  const [cfMcVersion, setCfMcVersion] = useState("");
+  const [cfVersions, setCfVersions] = useState<RemoteVersionOption[]>([]);
+  const [cfLoadingVersions, setCfLoadingVersions] = useState(false);
+  const [cfManualOverride, setCfManualOverride] = useState(false);
 
   const actualEngine: ServerEngine =
     choice === "crossplay" ? "paper" : choice === "modpack" ? "fabric" : choice;
@@ -149,9 +167,18 @@ export function CreateServerModal({
     if (!open) return;
     setStep(1);
     setSubmitting(false);
+    setModpackSource("modrinth");
     setSelectedPack(null);
     setPackVersions([]);
     setSelectedPackVersionId("");
+    setCfFile(null);
+    setCfInspecting(false);
+    setCfInspection(null);
+    setCfError(null);
+    setCfEngine("");
+    setCfMcVersion("");
+    setCfVersions([]);
+    setCfManualOverride(false);
     if (system) {
       setRamMaxMb(Math.min(4096, Math.max(2048, system.recommendedMaxRamMb)));
     }
@@ -176,7 +203,9 @@ export function CreateServerModal({
       return;
     }
     if (choice === "modpack") {
-      if (modpackHits.length === 0) void runModpackSearch(modpackQuery, modpackLoaderFilter);
+      if (modpackSource === "modrinth" && modpackHits.length === 0) {
+        void runModpackSearch(modpackQuery, modpackLoaderFilter);
+      }
       if (system && ramMaxMb < 4096 && system.recommendedMaxRamMb >= 4096) {
         setRamMaxMb(4096);
       }
@@ -202,7 +231,81 @@ export function CreateServerModal({
     return () => {
       cancelled = true;
     };
-  }, [open, step, actualEngine, choice]);
+  }, [open, step, actualEngine, choice, modpackSource]);
+
+  // Load official MC versions when user selects/needs manual engine selection for CurseForge ZIP
+  useEffect(() => {
+    if (!open || step !== 2 || !isModpack || modpackSource !== "curseforge" || !cfEngine) {
+      return;
+    }
+    const needsManualSelect =
+      cfManualOverride ||
+      Boolean(cfInspection?.needsEngineSelection) ||
+      Boolean(cfInspection?.needsMcVersionSelection);
+    if (!needsManualSelect) return;
+
+    let cancelled = false;
+    setCfLoadingVersions(true);
+    api
+      .listRemoteVersions(cfEngine)
+      .then((res) => {
+        if (cancelled) return;
+        setCfVersions(res.versions);
+        setCfMcVersion((prev) => {
+          if (prev && res.versions.some((v) => v.mcVersion === prev)) return prev;
+          if (cfInspection?.detectedMcVersion && prev === cfInspection.detectedMcVersion) {
+            return prev;
+          }
+          return res.versions[0]?.mcVersion || prev;
+        });
+      })
+      .catch((err) => {
+        if (!cancelled) onToast("error", err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setCfLoadingVersions(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, step, isModpack, modpackSource, cfEngine, cfManualOverride, cfInspection]);
+
+  const handleSelectCurseForgeZip = async (file: File | undefined) => {
+    if (!file) return;
+    setCfFile(file);
+    setCfInspection(null);
+    setCfError(null);
+    setCfEngine("");
+    setCfMcVersion("");
+    setCfVersions([]);
+    setCfManualOverride(false);
+    setCfInspecting(true);
+
+    try {
+      const res = await api.inspectCurseForgeZip(file);
+      const info = res.inspection;
+      setCfInspection(info);
+
+      if (!info.valid) {
+        setCfError(info.error || "El archivo ZIP no es un Server Pack válido.");
+        return;
+      }
+
+      if (info.detectedEngine) setCfEngine(info.detectedEngine);
+      if (info.detectedMcVersion) setCfMcVersion(info.detectedMcVersion);
+      if (info.needsEngineSelection || info.needsMcVersionSelection) {
+        setCfManualOverride(true);
+      }
+      if ((!name.trim() || name === "Mi Mundo Survival") && info.suggestedName) {
+        setName(info.suggestedName);
+      }
+    } catch (err: any) {
+      setCfError(err.message || "No se pudo validar el archivo ZIP.");
+    } finally {
+      setCfInspecting(false);
+    }
+  };
 
   const handleSelectModpack = async (hit: ModrinthSearchHit) => {
     setSelectedPack(hit);
@@ -240,6 +343,36 @@ export function CreateServerModal({
 
     setSubmitting(true);
     try {
+      if (isModpack && modpackSource === "curseforge") {
+        if (!cfFile || !cfInspection?.valid || !cfEngine || !cfMcVersion) {
+          onToast(
+            "error",
+            "Sube un Server Pack de CurseForge (.zip) válido y verifica el tipo de servidor y versión de Minecraft."
+          );
+          setSubmitting(false);
+          return;
+        }
+        const res = await api.createServerFromCurseForgeZip({
+          file: cfFile,
+          name: name.trim(),
+          engine: cfEngine,
+          mcVersion: cfMcVersion,
+          ramMinMb: Math.min(2048, ramMaxMb),
+          ramMaxMb,
+          onlineMode,
+          gamemode,
+          difficulty,
+          eulaAccepted: true,
+        });
+        onToast(
+          "success",
+          `¡Servidor "${res.server.name}" creado desde CurseForge (${res.modCount} mods y ${res.configCount} configs instalados)!`
+        );
+        onCreated(res.server.id);
+        onClose();
+        return;
+      }
+
       if (isModpack) {
         if (!selectedPackVersionId) {
           onToast("error", "Selecciona un modpack y una versión antes de continuar.");
@@ -294,7 +427,9 @@ export function CreateServerModal({
   };
 
   const canAdvanceStep2 = isModpack
-    ? Boolean(selectedPackVersionId)
+    ? modpackSource === "curseforge"
+      ? Boolean(cfFile && cfInspection?.valid && cfEngine && cfMcVersion && !cfInspecting)
+      : Boolean(selectedPackVersionId)
     : choice === "custom"
     ? Boolean(selectedJarId)
     : Boolean(mcVersion);
@@ -404,121 +539,326 @@ export function CreateServerModal({
         <div className="space-y-5 animate-fade-slide-up">
           {isModpack ? (
             <div className="space-y-3">
-              <div className="flex flex-wrap gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={modpackQuery}
-                    onChange={(e) => setModpackQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void runModpackSearch(modpackQuery, modpackLoaderFilter);
-                      }
-                    }}
-                    placeholder="Buscar modpacks en Modrinth (ej. Cobblemon, Better MC, Create, Prominence)..."
-                    className="w-full bg-canvas border border-border-strong rounded-lg pl-9 pr-3 py-2 text-sm text-text-primary focus:outline-none focus:border-emerald-mc"
-                  />
-                </div>
-                <select
-                  value={modpackLoaderFilter}
-                  onChange={(e) => {
-                    const next = e.target.value as "" | "fabric" | "forge" | "neoforge";
-                    setModpackLoaderFilter(next);
-                    void runModpackSearch(modpackQuery, next);
+              {/* Source selector: Modrinth vs CurseForge Server Pack (.zip) */}
+              <div className="inline-flex flex-wrap items-center gap-1 bg-canvas border border-border-subtle p-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMcSound("click");
+                    setModpackSource("modrinth");
                   }}
-                  className="bg-canvas border border-border-strong rounded-lg px-3 py-2 text-xs font-mono text-text-primary"
+                  className={`px-3 py-1.5 text-xs font-bold tracking-[0.025em] whitespace-nowrap shrink-0 transition-colors ${
+                    modpackSource === "modrinth"
+                      ? "mc-btn-3d mc-btn-primary m-[2px]"
+                      : "text-text-secondary hover:text-text-primary border-2 border-transparent"
+                  }`}
                 >
-                  <option value="">Todos (Fabric/Forge/NeoForge)</option>
-                  <option value="fabric">Solo Fabric</option>
-                  <option value="neoforge">Solo NeoForge</option>
-                  <option value="forge">Solo Forge</option>
-                </select>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={searchingPacks}
-                  onClick={() => void runModpackSearch(modpackQuery, modpackLoaderFilter)}
+                  Buscar en Modrinth
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    playMcSound("click");
+                    setModpackSource("curseforge");
+                  }}
+                  className={`px-3 py-1.5 text-xs font-bold tracking-[0.025em] whitespace-nowrap shrink-0 transition-colors ${
+                    modpackSource === "curseforge"
+                      ? "mc-btn-3d mc-btn-primary m-[2px]"
+                      : "text-text-secondary hover:text-text-primary border-2 border-transparent"
+                  }`}
                 >
-                  Buscar
-                </Button>
+                  Importar Server Pack de CurseForge (.zip)
+                </button>
               </div>
 
-              {/* Modpack list */}
-              <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                {searchingPacks ? (
-                  <div className="py-6 flex items-center justify-center gap-2 text-xs text-text-secondary">
-                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
-                    Buscando modpacks compatibles con servidor en Modrinth...
-                  </div>
-                ) : (
-                  modpackHits.map((hit) => {
-                    const isPicked = selectedPack?.projectId === hit.projectId;
-                    return (
-                      <button
-                        key={hit.projectId}
-                        type="button"
-                        onClick={() => void handleSelectModpack(hit)}
-                        className={`w-full text-left p-2.5 rounded-lg border flex items-center gap-3 transition-colors ${
-                          isPicked
-                            ? "bg-emerald-500/12 border-emerald-mc"
-                            : "bg-canvas border-border-subtle hover:border-border-strong"
-                        }`}
-                      >
-                        <div className="w-9 h-9 rounded-md bg-elevated overflow-hidden shrink-0 flex items-center justify-center">
-                          {hit.iconUrl ? (
-                            <img src={hit.iconUrl} alt={hit.title} className="w-full h-full object-cover" />
-                          ) : (
-                            <FolderArchive className="w-4 h-4 text-text-muted" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-text-primary truncate">
-                              {hit.title}
-                            </span>
-                            <span className="text-[11px] font-mono text-text-muted shrink-0">
-                              {hit.downloads.toLocaleString("es")} desc.
-                            </span>
-                          </div>
-                          <p className="text-xs text-text-secondary truncate">{hit.description}</p>
-                        </div>
-                      </button>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Version selector for chosen modpack */}
-              {selectedPack && (
-                <div className="bg-canvas border border-emerald-500/30 rounded-lg p-3 space-y-2">
-                  <label className="block text-xs font-semibold text-emerald-300">
-                    Versión del modpack "{selectedPack.title}"
-                  </label>
-                  {loadingPackVersions ? (
-                    <div className="flex items-center gap-2 text-xs text-text-secondary py-1">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                      Cargando versiones...
+              {modpackSource === "curseforge" ? (
+                <div className="space-y-3">
+                  <label className="block bg-canvas border border-dashed border-border-strong hover:border-emerald-mc/80 p-4 cursor-pointer transition-colors">
+                    <input
+                      type="file"
+                      accept=".zip"
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleSelectCurseForgeZip(e.target.files?.[0]);
+                        e.target.value = "";
+                      }}
+                    />
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 bg-surface border border-border-subtle flex items-center justify-center shrink-0">
+                        {cfInspecting ? (
+                          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+                        ) : (
+                          <Upload className="w-5 h-5 text-emerald-400" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-text-primary truncate">
+                          {cfFile
+                            ? `${cfFile.name} (${formatBytes(cfFile.size)})`
+                            : "Seleccionar Server Pack de CurseForge (.zip)"}
+                        </p>
+                        <p className="text-xs text-text-secondary mt-0.5">
+                          {cfInspecting
+                            ? "Validando estructura del ZIP y detectando motor/versión..."
+                            : "Descarga el Server Pack (.zip) desde CurseForge (Files → Additional Files / Server Packs) y súbelo aquí."}
+                        </p>
+                      </div>
                     </div>
-                  ) : packVersions.length === 0 ? (
-                    <p className="text-xs text-amber-300">
-                      Este modpack no tiene versiones disponibles para Fabric, Forge o NeoForge.
-                    </p>
-                  ) : (
-                    <select
-                      value={selectedPackVersionId}
-                      onChange={(e) => setSelectedPackVersionId(e.target.value)}
-                      className="w-full bg-surface border border-border-strong rounded-lg px-3 py-2 text-xs font-mono text-text-primary"
-                    >
-                      {packVersions.map((v) => (
-                        <option key={v.versionId} value={v.versionId}>
-                          {v.name} — MC {v.mcVersion} ({v.detectedEngine?.toUpperCase()})
-                        </option>
-                      ))}
-                    </select>
+                  </label>
+
+                  {cfError && (
+                    <div className="bg-red-950/60 border border-red-500/60 p-3.5 flex items-start gap-2.5 text-xs text-red-100">
+                      <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1 leading-relaxed">
+                        <p className="font-bold text-red-200">
+                          {cfInspection?.kind === "client_profile"
+                            ? "Archivo incompatible: perfil de cliente de CurseForge"
+                            : "No se pudo validar el archivo ZIP"}
+                        </p>
+                        <p>{cfError}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  {cfInspection?.valid && (
+                    <div className="bg-canvas border border-emerald-500/35 p-3.5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-emerald-300">
+                          <FileArchive className="w-4 h-4 shrink-0" />
+                          <span>Server Pack validado correctamente</span>
+                        </div>
+                        <span className="text-[11px] font-mono text-text-secondary">
+                          {cfInspection.modCount} mods • {cfInspection.configCount} configs
+                        </span>
+                      </div>
+
+                      {cfInspection.warnings.length > 0 && (
+                        <div className="text-[11px] text-amber-200/90 bg-amber-950/40 border border-amber-500/35 px-2.5 py-2 space-y-1">
+                          {cfInspection.warnings.map((w, i) => (
+                            <p key={i}>{w}</p>
+                          ))}
+                        </div>
+                      )}
+
+                      {!cfManualOverride && cfEngine && cfMcVersion ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-surface/70 border border-border-subtle px-3 py-2 text-xs">
+                          <div>
+                            <span className="text-text-secondary">Detectado: </span>
+                            <span className="font-mono font-bold text-emerald-400">
+                              {cfEngine.toUpperCase()} • Minecraft {cfMcVersion}
+                            </span>
+                            {cfInspection.detectedLoaderVersion && (
+                              <span className="font-mono text-text-muted ml-1.5">
+                                (loader {cfInspection.detectedLoaderVersion})
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCfManualOverride(true)}
+                            className="text-xs text-text-secondary hover:text-text-primary underline"
+                          >
+                            Cambiar manualmente
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-2.5">
+                          {(cfInspection.needsEngineSelection ||
+                            cfInspection.needsMcVersionSelection) && (
+                            <p className="text-xs text-amber-200">
+                              No se pudo detectar automáticamente{" "}
+                              {cfInspection.needsEngineSelection &&
+                              cfInspection.needsMcVersionSelection
+                                ? "el tipo de servidor ni la versión de Minecraft"
+                                : cfInspection.needsEngineSelection
+                                ? "el tipo de servidor (Forge, NeoForge o Fabric)"
+                                : "la versión de Minecraft"}
+                              . Selecciónalo para continuar:
+                            </p>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-xs font-medium text-text-secondary mb-1">
+                                Tipo de servidor
+                              </label>
+                              <select
+                                value={cfEngine}
+                                onChange={(e) => {
+                                  const next = e.target.value as ModpackEngine | "";
+                                  setCfEngine(next);
+                                  if (next !== cfInspection.detectedEngine) {
+                                    setCfMcVersion("");
+                                  }
+                                }}
+                                className="w-full bg-surface border border-border-strong px-3 py-2 text-xs font-mono text-text-primary"
+                              >
+                                <option value="">Selecciona motor...</option>
+                                <option value="forge">Forge</option>
+                                <option value="neoforge">NeoForge</option>
+                                <option value="fabric">Fabric</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-xs font-medium text-text-secondary mb-1">
+                                Versión de Minecraft
+                              </label>
+                              {cfLoadingVersions ? (
+                                <div className="flex items-center gap-2 text-xs text-text-secondary py-2">
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                                  Cargando versiones...
+                                </div>
+                              ) : (
+                                <select
+                                  value={cfMcVersion}
+                                  disabled={!cfEngine}
+                                  onChange={(e) => setCfMcVersion(e.target.value)}
+                                  className="w-full bg-surface border border-border-strong px-3 py-2 text-xs font-mono text-text-primary disabled:opacity-50"
+                                >
+                                  <option value="">
+                                    {cfEngine
+                                      ? "Selecciona versión..."
+                                      : "Primero elige el tipo de servidor"}
+                                  </option>
+                                  {cfMcVersion &&
+                                    !cfVersions.some((v) => v.mcVersion === cfMcVersion) && (
+                                      <option value={cfMcVersion}>Minecraft {cfMcVersion}</option>
+                                    )}
+                                  {cfVersions.map((v) => (
+                                    <option key={v.mcVersion} value={v.mcVersion}>
+                                      Minecraft {v.mcVersion}
+                                      {v.javaMajor ? ` (Java ${v.javaMajor})` : ""}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   )}
                 </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    <div className="relative flex-1 min-w-[200px]">
+                      <Search className="w-4 h-4 text-text-muted absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={modpackQuery}
+                        onChange={(e) => setModpackQuery(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            void runModpackSearch(modpackQuery, modpackLoaderFilter);
+                          }
+                        }}
+                        placeholder="Buscar modpacks en Modrinth (ej. Cobblemon, Better MC, Create, Prominence)..."
+                        className="w-full bg-canvas border border-border-strong rounded-lg pl-9 pr-3 py-2 text-sm text-text-primary focus:outline-none focus:border-emerald-mc"
+                      />
+                    </div>
+                    <select
+                      value={modpackLoaderFilter}
+                      onChange={(e) => {
+                        const next = e.target.value as "" | "fabric" | "forge" | "neoforge";
+                        setModpackLoaderFilter(next);
+                        void runModpackSearch(modpackQuery, next);
+                      }}
+                      className="bg-canvas border border-border-strong rounded-lg px-3 py-2 text-xs font-mono text-text-primary"
+                    >
+                      <option value="">Todos (Fabric/Forge/NeoForge)</option>
+                      <option value="fabric">Solo Fabric</option>
+                      <option value="neoforge">Solo NeoForge</option>
+                      <option value="forge">Solo Forge</option>
+                    </select>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={searchingPacks}
+                      onClick={() => void runModpackSearch(modpackQuery, modpackLoaderFilter)}
+                    >
+                      Buscar
+                    </Button>
+                  </div>
+
+                  {/* Modpack list */}
+                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                    {searchingPacks ? (
+                      <div className="py-6 flex items-center justify-center gap-2 text-xs text-text-secondary">
+                        <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                        Buscando modpacks compatibles con servidor en Modrinth...
+                      </div>
+                    ) : (
+                      modpackHits.map((hit) => {
+                        const isPicked = selectedPack?.projectId === hit.projectId;
+                        return (
+                          <button
+                            key={hit.projectId}
+                            type="button"
+                            onClick={() => void handleSelectModpack(hit)}
+                            className={`w-full text-left p-2.5 rounded-lg border flex items-center gap-3 transition-colors ${
+                              isPicked
+                                ? "bg-emerald-500/12 border-emerald-mc"
+                                : "bg-canvas border-border-subtle hover:border-border-strong"
+                            }`}
+                          >
+                            <div className="w-9 h-9 rounded-md bg-elevated overflow-hidden shrink-0 flex items-center justify-center">
+                              {hit.iconUrl ? (
+                                <img src={hit.iconUrl} alt={hit.title} className="w-full h-full object-cover" />
+                              ) : (
+                                <FolderArchive className="w-4 h-4 text-text-muted" />
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-semibold text-text-primary truncate">
+                                  {hit.title}
+                                </span>
+                                <span className="text-[11px] font-mono text-text-muted shrink-0">
+                                  {hit.downloads.toLocaleString("es")} desc.
+                                </span>
+                              </div>
+                              <p className="text-xs text-text-secondary truncate">{hit.description}</p>
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {/* Version selector for chosen modpack */}
+                  {selectedPack && (
+                    <div className="bg-canvas border border-emerald-500/30 rounded-lg p-3 space-y-2">
+                      <label className="block text-xs font-semibold text-emerald-300">
+                        Versión del modpack "{selectedPack.title}"
+                      </label>
+                      {loadingPackVersions ? (
+                        <div className="flex items-center gap-2 text-xs text-text-secondary py-1">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                          Cargando versiones...
+                        </div>
+                      ) : packVersions.length === 0 ? (
+                        <p className="text-xs text-amber-300">
+                          Este modpack no tiene versiones disponibles para Fabric, Forge o NeoForge.
+                        </p>
+                      ) : (
+                        <select
+                          value={selectedPackVersionId}
+                          onChange={(e) => setSelectedPackVersionId(e.target.value)}
+                          className="w-full bg-surface border border-border-strong rounded-lg px-3 py-2 text-xs font-mono text-text-primary"
+                        >
+                          {packVersions.map((v) => (
+                            <option key={v.versionId} value={v.versionId}>
+                              {v.name} — MC {v.mcVersion} ({v.detectedEngine?.toUpperCase()})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           ) : choice === "custom" ? (
@@ -658,7 +998,28 @@ export function CreateServerModal({
               <span className="text-text-secondary">Nombre</span>
               <span className="font-semibold text-text-primary">{name}</span>
             </div>
-            {isModpack && selectedPack && chosenPackVersion ? (
+            {isModpack && modpackSource === "curseforge" && cfFile && cfInspection ? (
+              <>
+                <div className="flex justify-between gap-2">
+                  <span className="text-text-secondary">Server Pack (CurseForge)</span>
+                  <span className="font-semibold text-emerald-400 truncate max-w-[60%]">
+                    {cfFile.name}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-text-secondary">Motor y versión</span>
+                  <span className="font-mono text-text-primary">
+                    {cfEngine ? cfEngine.toUpperCase() : "-"} • Minecraft {cfMcVersion || "-"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-text-secondary">Contenido detectado</span>
+                  <span className="font-mono text-text-primary">
+                    {cfInspection.modCount} mods • {cfInspection.configCount} configs
+                  </span>
+                </div>
+              </>
+            ) : isModpack && selectedPack && chosenPackVersion ? (
               <>
                 <div className="flex justify-between">
                   <span className="text-text-secondary">Modpack (Modrinth)</span>

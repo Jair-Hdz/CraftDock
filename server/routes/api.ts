@@ -1,8 +1,10 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import type { ServerEngine } from "../../shared/types";
+import type { ModpackEngine, ServerEngine } from "../../shared/types";
 import type { CraftDockDB } from "../db/database";
+import { inspectCurseForgeZip } from "../services/curseforgePackService";
 import {
   createServerBackup,
   deleteServerBackup,
@@ -255,9 +257,80 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
       return json({ versions });
     }
 
+    if (pathname === "/api/modpacks/curseforge/inspect" && method === "POST") {
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!(file instanceof File)) {
+        return errorJson("Adjunta un archivo Server Pack de CurseForge (.zip).");
+      }
+      if (!file.name.toLowerCase().endsWith(".zip")) {
+        return errorJson("El archivo debe tener extensión .zip.");
+      }
+
+      fs.mkdirSync(ctx.db.paths.tmpDir, { recursive: true });
+      const tempZip = path.join(ctx.db.paths.tmpDir, `cf-inspect-${crypto.randomUUID().slice(0, 8)}.zip`);
+      try {
+        await Bun.write(tempZip, file);
+        const inspection = await inspectCurseForgeZip(tempZip, file.name);
+        return json({ inspection });
+      } finally {
+        fs.rmSync(tempZip, { force: true });
+      }
+    }
+
     // ---- Servers CRUD ----
     if (pathname === "/api/servers" && method === "GET") {
       return json({ servers: ctx.serverManager.listServerViews() });
+    }
+
+    if (pathname === "/api/servers/from-curseforge-zip" && method === "POST") {
+      const form = await req.formData();
+      const file = form.get("file");
+      if (!(file instanceof File)) {
+        return errorJson("Adjunta un archivo Server Pack de CurseForge (.zip).");
+      }
+      if (!file.name.toLowerCase().endsWith(".zip")) {
+        return errorJson("El archivo debe tener extensión .zip.");
+      }
+
+      const rawEngine = String(form.get("engine") || "").trim().toLowerCase();
+      const engine: ModpackEngine | null =
+        rawEngine === "forge" || rawEngine === "neoforge" || rawEngine === "fabric"
+          ? rawEngine
+          : null;
+      const mcVersion = String(form.get("mcVersion") || "").trim() || null;
+      const name = String(form.get("name") || "").trim() || undefined;
+      const ramMinMb = form.get("ramMinMb") ? Number(form.get("ramMinMb")) : undefined;
+      const ramMaxMb = form.get("ramMaxMb") ? Number(form.get("ramMaxMb")) : undefined;
+      const maxPlayers = form.get("maxPlayers") ? Number(form.get("maxPlayers")) : undefined;
+      const onlineMode =
+        form.get("onlineMode") !== null ? String(form.get("onlineMode")) === "true" : undefined;
+      const gamemode = String(form.get("gamemode") || "").trim() || undefined;
+      const difficulty = String(form.get("difficulty") || "").trim() || undefined;
+      const eulaAccepted = String(form.get("eulaAccepted") || "") === "true";
+
+      fs.mkdirSync(ctx.db.paths.tmpDir, { recursive: true });
+      const tempZip = path.join(ctx.db.paths.tmpDir, `cf-import-${crypto.randomUUID().slice(0, 8)}.zip`);
+      try {
+        await Bun.write(tempZip, file);
+        const result = await ctx.serverManager.createServerFromCurseForgeZip({
+          zipPath: tempZip,
+          originalFileName: file.name,
+          name,
+          engine,
+          mcVersion,
+          ramMinMb: Number.isFinite(ramMinMb) ? ramMinMb : undefined,
+          ramMaxMb: Number.isFinite(ramMaxMb) ? ramMaxMb : undefined,
+          onlineMode,
+          gamemode,
+          difficulty,
+          maxPlayers: Number.isFinite(maxPlayers) ? maxPlayers : undefined,
+          eulaAccepted,
+        });
+        return json(result, 201);
+      } finally {
+        fs.rmSync(tempZip, { force: true });
+      }
     }
 
     if (pathname === "/api/servers/from-modpack" && method === "POST") {

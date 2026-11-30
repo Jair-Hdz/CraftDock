@@ -13,6 +13,12 @@ import {
   regenerateServerWorld,
   restoreServerBackup,
 } from "../server/services/backupService";
+import {
+  extractCurseForgeServerPack,
+  inspectCurseForgeZip,
+  validateZipEntryPathSafety,
+} from "../server/services/curseforgePackService";
+import { ServerManager } from "../server/services/serverManager";
 import { analyzeCrashLogs } from "../server/services/crashAnalyzer";
 import {
   createServerEntry,
@@ -491,5 +497,182 @@ describe("Conexión Remota (playit.gg): detección de dominios y diagnóstico de
     expect(parsed.verified).toBe(true);
     expect(parsed.detectedLocalPorts).toEqual([25565, 25568]);
     expect(parsed.detectedAddresses).toEqual(["stallion-henri.tun.ply.gg"]);
+  });
+});
+
+describe("CurseForge Server Pack (.zip): validación, detección, extracción segura y rollback", () => {
+  test("detecta perfil de cliente de CurseForge y explica que debe descargar el Server Pack", async () => {
+    const clientZip = path.join(sandboxRoot, "client-profile.zip");
+    await createZipArchive(clientZip, [], [
+      {
+        name: "manifest.json",
+        content: JSON.stringify({
+          manifestType: "minecraftModpack",
+          name: "Better MC Client",
+          minecraft: {
+            version: "1.20.1",
+            modLoaders: [{ id: "forge-47.2.20", primary: true }],
+          },
+          files: [{ projectID: 12345, fileID: 67890, required: true }],
+        }),
+      },
+      { name: "overrides/config/example.toml", content: "enabled = true\n" },
+      { name: "modlist.html", content: "<ul><li>Mod A</li></ul>" },
+    ]);
+
+    const res = await inspectCurseForgeZip(clientZip, "Better-MC-Client.zip");
+    expect(res.valid).toBe(false);
+    expect(res.kind).toBe("client_profile");
+    expect(res.error).toContain("perfil de cliente");
+    expect(res.error).toContain("Server Pack");
+  });
+
+  test("detecta motor/versión desde Server Pack con carpeta raíz, ignora scripts y extrae mods/configs", async () => {
+    const serverPackZip = path.join(sandboxRoot, "cf-server-pack.zip");
+    await createZipArchive(serverPackZip, [], [
+      {
+        name: "MyPack-Server-1.0/variables.txt",
+        content: "MINECRAFT_VERSION=1.21.1\nMODLOADER=NeoForge\nMODLOADER_VERSION=21.1.72\n",
+      },
+      {
+        name: "MyPack-Server-1.0/start.bat",
+        content: "@echo off\necho SHOULD_NEVER_RUN\njava @libraries/net/neoforged/neoforge/21.1.72/win_args.txt\n",
+      },
+      {
+        name: "MyPack-Server-1.0/start.sh",
+        content: "#!/bin/sh\nrm -rf /tmp/fake\n",
+      },
+      {
+        name: "MyPack-Server-1.0/neoforge-21.1.72-installer.jar",
+        content: "FAKE_INSTALLER_JAR",
+      },
+      {
+        name: "MyPack-Server-1.0/mods/example-mod-1.21.1.jar",
+        content: "FAKE_MOD_JAR",
+      },
+      {
+        name: "MyPack-Server-1.0/config/example.toml",
+        content: "difficulty = 'hard'\n",
+      },
+      {
+        name: "MyPack-Server-1.0/defaultconfigs/world.toml",
+        content: "spawn = true\n",
+      },
+      {
+        name: "MyPack-Server-1.0/server.properties",
+        content: "allow-flight=true\nlevel-type=biomesoplenty\n",
+      },
+    ]);
+
+    const inspection = await inspectCurseForgeZip(serverPackZip, "MyPack-Server-1.0.zip");
+    expect(inspection.valid).toBe(true);
+    expect(inspection.kind).toBe("server_pack");
+    expect(inspection.rootPrefix).toBe("MyPack-Server-1.0/");
+    expect(inspection.detectedEngine).toBe("neoforge");
+    expect(inspection.detectedMcVersion).toBe("1.21.1");
+    expect(inspection.detectedLoaderVersion).toBe("21.1.72");
+    expect(inspection.needsEngineSelection).toBe(false);
+    expect(inspection.needsMcVersionSelection).toBe(false);
+    expect(inspection.modCount).toBe(1);
+    expect(inspection.configCount).toBe(2);
+    expect(inspection.ignoredScriptCount).toBe(2);
+
+    const outDir = path.join(sandboxRoot, "extracted-cf-server");
+    const extracted = await extractCurseForgeServerPack(serverPackZip, outDir, inspection);
+    expect(extracted.modCount).toBe(1);
+    expect(extracted.configCount).toBe(2);
+    expect(extracted.skippedScripts).toBe(2);
+    expect(extracted.hasPackProperties).toBe(true);
+
+    // Mods & configs extracted cleanly
+    expect(fs.existsSync(path.join(outDir, "mods", "example-mod-1.21.1.jar"))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, "config", "example.toml"))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, "defaultconfigs", "world.toml"))).toBe(true);
+    expect(fs.existsSync(path.join(outDir, "server.properties"))).toBe(true);
+
+    // OS scripts and root installer JAR were NOT extracted
+    expect(fs.existsSync(path.join(outDir, "start.bat"))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, "start.sh"))).toBe(false);
+    expect(fs.existsSync(path.join(outDir, "neoforge-21.1.72-installer.jar"))).toBe(false);
+  });
+
+  test("solicita selección manual cuando el Server Pack no indica motor ni versión de Minecraft", async () => {
+    const minimalZip = path.join(sandboxRoot, "minimal-pack.zip");
+    await createZipArchive(minimalZip, [], [
+      { name: "mods/my-custom-mod.jar", content: "MOD_BYTES" },
+      { name: "config/my-custom-mod.json", content: "{}" },
+    ]);
+
+    const inspection = await inspectCurseForgeZip(minimalZip, "custom-pack.zip");
+    expect(inspection.valid).toBe(true);
+    expect(inspection.detectedEngine).toBeNull();
+    expect(inspection.detectedMcVersion).toBeNull();
+    expect(inspection.needsEngineSelection).toBe(true);
+    expect(inspection.needsMcVersionSelection).toBe(true);
+  });
+
+  test("bloquea Zip-Slip y archivos falsos antes de extraer", async () => {
+    expect(() => validateZipEntryPathSafety("../outside.txt")).toThrow();
+    expect(() => validateZipEntryPathSafety("mods/../../outside.txt")).toThrow();
+    expect(() => validateZipEntryPathSafety("/etc/passwd")).toThrow();
+    expect(() => validateZipEntryPathSafety("C:\\Windows\\system32\\evil.dll")).toThrow();
+
+    const fakeZip = path.join(sandboxRoot, "not-a-zip.zip");
+    fs.writeFileSync(fakeZip, "esto no es un zip");
+    await expect(inspectCurseForgeZip(fakeZip, "not-a-zip.zip")).rejects.toThrow(/ZIP válido/i);
+  });
+
+  test("no deja ningún servidor a medias en DB ni disco si falla la importación", async () => {
+    const dataDir = path.join(sandboxRoot, "appdata-cf-rollback");
+    const db = new CraftDockDB(dataDir);
+    const manager = new ServerManager(db);
+
+    const clientZip = path.join(sandboxRoot, "rollback-client.zip");
+    await createZipArchive(clientZip, [], [
+      {
+        name: "manifest.json",
+        content: JSON.stringify({
+          manifestType: "minecraftModpack",
+          name: "Solo Cliente",
+          minecraft: { version: "1.20.1", modLoaders: [{ id: "fabric-0.15.11", primary: true }] },
+          files: [{ projectID: 1, fileID: 2 }],
+        }),
+      },
+      { name: "overrides/config/a.json", content: "{}" },
+    ]);
+
+    await expect(
+      manager.createServerFromCurseForgeZip({
+        zipPath: clientZip,
+        originalFileName: "rollback-client.zip",
+        name: "No Debe Existir",
+        engine: "fabric",
+        mcVersion: "1.20.1",
+        eulaAccepted: true,
+      })
+    ).rejects.toThrow(/perfil de cliente/i);
+
+    expect(db.listServers().length).toBe(0);
+    expect(fs.readdirSync(db.paths.serversDir).length).toBe(0);
+
+    // Also test failure when missing engine/version on undetectable pack
+    const minimalZip = path.join(sandboxRoot, "rollback-missing-meta.zip");
+    await createZipArchive(minimalZip, [], [
+      { name: "mods/m.jar", content: "MOD" },
+    ]);
+
+    await expect(
+      manager.createServerFromCurseForgeZip({
+        zipPath: minimalZip,
+        originalFileName: "rollback-missing-meta.zip",
+        name: "Sin Motor",
+        eulaAccepted: true,
+      })
+    ).rejects.toThrow(/tipo de servidor/i);
+
+    expect(db.listServers().length).toBe(0);
+    expect(fs.readdirSync(db.paths.serversDir).length).toBe(0);
+
+    db.close();
   });
 });

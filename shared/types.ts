@@ -187,6 +187,28 @@ export interface ModpackVersionOption {
   datePublished: string;
 }
 
+export type ModpackEngine = "forge" | "neoforge" | "fabric";
+
+export interface CurseForgeInspectResult {
+  valid: boolean;
+  kind: "server_pack" | "client_profile" | "mrpack" | "script_only" | "invalid";
+  error?: string;
+  fileName: string;
+  suggestedName: string;
+  detectedEngine: ModpackEngine | null;
+  detectedMcVersion: string | null;
+  detectedLoaderVersion: string | null;
+  needsEngineSelection: boolean;
+  needsMcVersionSelection: boolean;
+  rootPrefix: string;
+  modCount: number;
+  configCount: number;
+  ignoredScriptCount: number;
+  totalEntries: number;
+  totalUncompressedBytes: number;
+  warnings: string[];
+}
+
 export interface DatapackItem {
   fileName: string;
   enabled: boolean;

@@ -123,6 +123,7 @@ export async function startCraftDockServer(options?: {
   const server = Bun.serve({
     hostname: HOST,
     port,
+    maxRequestBodySize: 2 * 1024 * 1024 * 1024,
     async fetch(req, srv) {
       const url = new URL(req.url);
 
