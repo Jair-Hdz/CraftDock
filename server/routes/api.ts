@@ -57,6 +57,13 @@ import {
   writeServerProperties,
 } from "../services/propertiesService";
 import { ensureJavaRuntime } from "../services/runtimeManager";
+import {
+  AuthError,
+  AuthService,
+  getDeploymentMode,
+  isAuthEnabled,
+  isVpsMode,
+} from "../services/authService";
 import type { ServerManager } from "../services/serverManager";
 import { getSystemInfo } from "../services/systemInfo";
 import type { TunnelManager } from "../services/tunnelManager";
@@ -64,6 +71,7 @@ import { resolveSafeChildPath } from "../utils/paths";
 
 export interface ApiContext {
   db: CraftDockDB;
+  authService: AuthService;
   serverManager: ServerManager;
   tunnelManager: TunnelManager;
   requestShutdown: () => void;
@@ -102,6 +110,144 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
   const method = req.method;
 
   try {
+    const authEnabled = isAuthEnabled();
+    const currentUser = authEnabled ? ctx.authService.authenticateRequest(req) : null;
+
+    // ---- Public Auth Routes ----
+    if (pathname === "/api/auth/me" && method === "GET") {
+      return json({
+        authEnabled,
+        deploymentMode: getDeploymentMode(),
+        needsSetup: ctx.authService.needsSetup(),
+        user: currentUser,
+      });
+    }
+
+    if (pathname === "/api/auth/setup" && method === "POST") {
+      if (!authEnabled) {
+        return errorJson("La autenticación solo está activa en modo VPS/Web.", 400);
+      }
+      const body = (await req.json()) as {
+        username?: string;
+        displayName?: string;
+        password?: string;
+      };
+      const created = await ctx.authService.setupInitialAccount({
+        username: body.username || "",
+        displayName: body.displayName,
+        password: body.password || "",
+      });
+      const session = ctx.authService.createSession(
+        created.id,
+        req.headers.get("user-agent") || ""
+      );
+      return Response.json(
+        { user: created, ok: true },
+        {
+          status: 201,
+          headers: {
+            "Set-Cookie": ctx.authService.buildSessionCookie(req, session.rawToken),
+          },
+        }
+      );
+    }
+
+    if (pathname === "/api/auth/login" && method === "POST") {
+      if (!authEnabled) {
+        return errorJson("La autenticación no está activada en esta instancia.", 400);
+      }
+      const body = (await req.json()) as { username?: string; password?: string };
+      const clientKey = ctx.authService.getClientIpKey(req);
+      const user = await ctx.authService.verifyCredentials(
+        body.username || "",
+        body.password || "",
+        clientKey
+      );
+      const session = ctx.authService.createSession(
+        user.id,
+        req.headers.get("user-agent") || ""
+      );
+      return Response.json(
+        { user: ctx.authService.toPublicUser(user), ok: true },
+        {
+          status: 200,
+          headers: {
+            "Set-Cookie": ctx.authService.buildSessionCookie(req, session.rawToken),
+          },
+        }
+      );
+    }
+
+    if (pathname === "/api/auth/logout" && method === "POST") {
+      ctx.authService.revokeSessionFromRequest(req);
+      return Response.json(
+        { ok: true },
+        {
+          status: 200,
+          headers: {
+            "Set-Cookie": ctx.authService.buildClearSessionCookie(req),
+          },
+        }
+      );
+    }
+
+    // ---- Auth Guard for all remaining /api/* routes ----
+    if (authEnabled && !currentUser) {
+      return errorJson("Sesión requerida. Inicia sesión para acceder a CraftUServer.", 401);
+    }
+
+    // ---- Authenticated Account & Users Routes ----
+    if (pathname === "/api/auth/change-password" && method === "POST") {
+      if (!currentUser) {
+        return errorJson("No hay sesión activa.", 401);
+      }
+      const body = (await req.json()) as { currentPassword?: string; newPassword?: string };
+      await ctx.authService.changeOwnPassword(
+        currentUser.id,
+        body.currentPassword || "",
+        body.newPassword || ""
+      );
+      return json({ ok: true });
+    }
+
+    if (pathname === "/api/users" && method === "GET") {
+      return json({ users: ctx.authService.listUsers() });
+    }
+
+    if (pathname === "/api/users" && method === "POST") {
+      const body = (await req.json()) as {
+        username?: string;
+        displayName?: string;
+        password?: string;
+      };
+      const user = await ctx.authService.createUser({
+        username: body.username || "",
+        displayName: body.displayName,
+        password: body.password || "",
+      });
+      return json({ user }, 201);
+    }
+
+    const userIdMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
+    if (userIdMatch && method === "PATCH") {
+      const body = (await req.json()) as {
+        displayName?: string;
+        password?: string;
+        disabled?: boolean;
+      };
+      const user = await ctx.authService.updateUser(
+        userIdMatch[1],
+        currentUser?.id ?? null,
+        body
+      );
+      return json({ user });
+    }
+
+    if (userIdMatch && method === "DELETE") {
+      ctx.authService.deleteUser(userIdMatch[1], currentUser?.id ?? null);
+      return json({ ok: true });
+    }
+
     // ---- System & Settings ----
     if (pathname === "/api/system" && method === "GET") {
       return json({
@@ -141,6 +287,12 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
     }
 
     if (pathname === "/api/app/shutdown" && method === "POST") {
+      if (isVpsMode()) {
+        return errorJson(
+          "En modo VPS el servicio se administra desde Docker/VPS, no desde el panel web.",
+          403
+        );
+      }
       setTimeout(() => ctx.requestShutdown(), 150);
       return json({ ok: true, message: "Cerrando servidores de forma segura..." });
     }
@@ -798,6 +950,9 @@ export async function handleApiRequest(req: Request, ctx: ApiContext): Promise<R
 
     return errorJson("Ruta de API no encontrada.", 404);
   } catch (err: any) {
+    if (err instanceof AuthError) {
+      return errorJson(err.message, err.status);
+    }
     return errorJson(err?.message || "Error interno en CraftUServer.", 400);
   }
 }

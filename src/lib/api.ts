@@ -1,4 +1,6 @@
 import type {
+  AuthStateResponse,
+  AuthUser,
   BackupRecord,
   CurseForgeInspectResult,
   DatapackItem,
@@ -21,20 +23,72 @@ import type {
 
 import { ensureBackendReady, getApiUrl } from "./backend";
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
   await ensureBackendReady();
-  const res = await fetch(getApiUrl(url), init);
+  const res = await fetch(getApiUrl(url), {
+    ...init,
+    credentials: "include",
+  });
   const contentType = res.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
   const payload = isJson ? await res.json() : null;
 
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith("/api/auth/")) {
+      unauthorizedHandler?.();
+    }
     throw new Error(payload?.error || `Error ${res.status} al comunicarse con CraftUServer.`);
   }
   return payload as T;
 }
 
 export const api = {
+  // Auth & Accounts
+  getAuthMe: () => apiFetch<AuthStateResponse>("/api/auth/me"),
+  setupInitialAccount: (payload: { username: string; displayName?: string; password: string }) =>
+    apiFetch<{ user: AuthUser; ok: boolean }>("/api/auth/setup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  login: (username: string, password: string) =>
+    apiFetch<{ user: AuthUser; ok: boolean }>("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    }),
+  logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiFetch<{ ok: boolean }>("/api/auth/change-password", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  listUsers: () => apiFetch<{ users: AuthUser[] }>("/api/users"),
+  createUser: (payload: { username: string; displayName?: string; password: string }) =>
+    apiFetch<{ user: AuthUser }>("/api/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  updateUser: (
+    id: string,
+    patch: { displayName?: string; password?: string; disabled?: boolean }
+  ) =>
+    apiFetch<{ user: AuthUser }>(`/api/users/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }),
+  deleteUser: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/users/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   getSystem: () => apiFetch<{ system: SystemInfo; settings: GlobalSettings }>("/api/system"),
   updateSettings: (patch: Partial<GlobalSettings>) =>
     apiFetch<{ ok: boolean }>("/api/system/settings", {

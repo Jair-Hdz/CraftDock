@@ -1,11 +1,24 @@
 import { Database } from "bun:sqlite";
 import type {
+  AuthUser,
   BackupRecord,
   JarLibraryItem,
   ServerEngine,
   ServerRecord,
 } from "../../shared/types";
 import { ensureDataDirectories, resolveDataPaths, type DataPaths } from "../utils/paths";
+
+export interface UserRecord extends AuthUser {
+  passwordHash: string;
+}
+
+export interface SessionRecord {
+  tokenHash: string;
+  userId: string;
+  expiresAt: string;
+  createdAt: string;
+  userAgent: string;
+}
 
 export class CraftDockDB {
   public readonly db: Database;
@@ -75,6 +88,28 @@ export class CraftDockDB {
         created_at TEXT NOT NULL,
         FOREIGN KEY (server_id) REFERENCES servers(id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS users (
+        id TEXT PRIMARY KEY,
+        username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        disabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        user_agent TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
+      CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
     `);
 
     const defaults: Record<string, string> = {
@@ -355,6 +390,140 @@ export class CraftDockDB {
       fileName: row.file_name,
       sizeBytes: row.size_bytes,
       createdAt: row.created_at,
+    };
+  }
+
+  // ---- Users & Sessions ----
+
+  countUsers(): number {
+    const row = this.db.query<{ count: number }, []>("SELECT COUNT(*) as count FROM users").get();
+    return row?.count ?? 0;
+  }
+
+  countEnabledUsers(): number {
+    const row = this.db
+      .query<{ count: number }, []>("SELECT COUNT(*) as count FROM users WHERE disabled = 0")
+      .get();
+    return row?.count ?? 0;
+  }
+
+  listUsers(): UserRecord[] {
+    const rows = this.db
+      .query<any, []>("SELECT * FROM users ORDER BY created_at ASC")
+      .all();
+    return rows.map(this.mapUserRow);
+  }
+
+  getUserById(id: string): UserRecord | null {
+    const row = this.db.query<any, [string]>("SELECT * FROM users WHERE id = ?").get(id);
+    return row ? this.mapUserRow(row) : null;
+  }
+
+  getUserByUsername(username: string): UserRecord | null {
+    const row = this.db
+      .query<any, [string]>("SELECT * FROM users WHERE username = ? COLLATE NOCASE LIMIT 1")
+      .get(username.trim());
+    return row ? this.mapUserRow(row) : null;
+  }
+
+  insertUser(user: UserRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO users (id, username, display_name, password_hash, disabled, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        user.id,
+        user.username.trim(),
+        user.displayName.trim(),
+        user.passwordHash,
+        user.disabled ? 1 : 0,
+        user.createdAt,
+        user.updatedAt
+      );
+  }
+
+  updateUser(
+    id: string,
+    patch: Partial<Pick<UserRecord, "displayName" | "passwordHash" | "disabled">>
+  ): UserRecord | null {
+    const existing = this.getUserById(id);
+    if (!existing) return null;
+    const updated: UserRecord = {
+      ...existing,
+      displayName: patch.displayName !== undefined ? patch.displayName.trim() : existing.displayName,
+      passwordHash: patch.passwordHash !== undefined ? patch.passwordHash : existing.passwordHash,
+      disabled: patch.disabled !== undefined ? patch.disabled : existing.disabled,
+      updatedAt: new Date().toISOString(),
+    };
+    this.db
+      .prepare(
+        `UPDATE users SET display_name = ?, password_hash = ?, disabled = ?, updated_at = ? WHERE id = ?`
+      )
+      .run(
+        updated.displayName,
+        updated.passwordHash,
+        updated.disabled ? 1 : 0,
+        updated.updatedAt,
+        id
+      );
+    return updated;
+  }
+
+  deleteUser(id: string): void {
+    this.db.prepare("DELETE FROM users WHERE id = ?").run(id);
+  }
+
+  insertSession(session: SessionRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO sessions (token_hash, user_id, expires_at, created_at, user_agent)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(
+        session.tokenHash,
+        session.userId,
+        session.expiresAt,
+        session.createdAt,
+        session.userAgent
+      );
+  }
+
+  getSession(tokenHash: string): SessionRecord | null {
+    const row = this.db
+      .query<any, [string]>("SELECT * FROM sessions WHERE token_hash = ?")
+      .get(tokenHash);
+    if (!row) return null;
+    return {
+      tokenHash: row.token_hash,
+      userId: row.user_id,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
+      userAgent: row.user_agent ?? "",
+    };
+  }
+
+  deleteSession(tokenHash: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+  }
+
+  deleteSessionsForUser(userId: string): void {
+    this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  }
+
+  deleteExpiredSessions(nowIso = new Date().toISOString()): void {
+    this.db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso);
+  }
+
+  private mapUserRow(row: any): UserRecord {
+    return {
+      id: row.id,
+      username: row.username,
+      displayName: row.display_name,
+      passwordHash: row.password_hash,
+      disabled: Boolean(row.disabled),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     };
   }
 

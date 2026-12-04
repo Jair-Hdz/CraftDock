@@ -42,6 +42,41 @@ import {
   getSystemInfo,
 } from "./systemInfo";
 
+/**
+ * Swaps win_args.txt <-> unix_args.txt according to the host platform so Forge/NeoForge
+ * servers work natively on both Windows and Linux (even if migrated between them).
+ */
+export function resolveArgsTargetRef(
+  serverDir: string,
+  targetRef: string,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const hasAt = targetRef.startsWith("@");
+  const cleanRel = hasAt ? targetRef.slice(1) : targetRef;
+  const desiredName = platform === "win32" ? "win_args.txt" : "unix_args.txt";
+  const otherName = platform === "win32" ? "unix_args.txt" : "win_args.txt";
+
+  if (cleanRel.endsWith(`/${otherName}`) || cleanRel === otherName) {
+    const swappedRel = cleanRel.slice(0, -otherName.length) + desiredName;
+    const swappedFull = path.join(serverDir, swappedRel);
+    if (fs.existsSync(swappedFull)) {
+      return hasAt ? `@${swappedRel}` : swappedRel;
+    }
+  }
+  return targetRef;
+}
+
+/**
+ * Parses VmRSS memory usage (in MB) from Linux /proc/<pid>/status content.
+ */
+export function parseLinuxProcStatusRssMb(statusText: string): number | null {
+  const match = statusText.match(/^VmRSS:\s*(\d+)\s*kB/mi);
+  if (!match) return null;
+  const kb = Number(match[1]);
+  if (Number.isNaN(kb) || kb <= 0) return null;
+  return Math.round(kb / 1024);
+}
+
 interface ActiveServerState {
   proc: ReturnType<typeof Bun.spawn>;
   pid: number;
@@ -690,10 +725,24 @@ export class ServerManager {
     }
 
     let command: string[];
+    let spawnEnv: Record<string, string | undefined> | undefined;
     if (server.engine === "bedrock") {
-      const bedrockExe = path.join(serverDir, "bedrock_server.exe");
+      const isWin = process.platform === "win32";
+      const bedrockFile = isWin ? "bedrock_server.exe" : "bedrock_server";
+      const bedrockExe = path.join(serverDir, bedrockFile);
       if (!fs.existsSync(bedrockExe)) {
-        throw new Error("No se encontró bedrock_server.exe en la carpeta del servidor.");
+        throw new Error(`No se encontró ${bedrockFile} en la carpeta del servidor.`);
+      }
+      if (!isWin) {
+        try {
+          fs.chmodSync(bedrockExe, 0o755);
+        } catch {
+          // ignore if already executable
+        }
+        spawnEnv = {
+          ...process.env,
+          LD_LIBRARY_PATH: serverDir,
+        };
       }
       command = [bedrockExe];
     } else {
@@ -736,13 +785,14 @@ export class ServerManager {
       ];
 
       if (launchMeta.launchMode === "win_args") {
-        // Forge 1.17+ uses user_jvm_args.txt + @libraries/.../win_args.txt
+        // Forge/NeoForge 1.17+ uses user_jvm_args.txt + @libraries/.../(win_args.txt | unix_args.txt)
+        const resolvedRef = resolveArgsTargetRef(serverDir, launchMeta.targetRef);
         fs.writeFileSync(
           path.join(serverDir, "user_jvm_args.txt"),
           jvmArgs.join("\n") + "\n",
           "utf-8"
         );
-        command = [javaExe, "@user_jvm_args.txt", launchMeta.targetRef, "nogui"];
+        command = [javaExe, "@user_jvm_args.txt", resolvedRef, "nogui"];
       } else {
         const jarFull = path.join(serverDir, launchMeta.targetRef);
         if (!fs.existsSync(jarFull)) {
@@ -756,6 +806,7 @@ export class ServerManager {
 
     const proc = Bun.spawn(command, {
       cwd: serverDir,
+      env: spawnEnv,
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -913,22 +964,32 @@ export class ServerManager {
     let cpuPercent = state.metrics.cpuPercent;
 
     try {
-      // Lightweight Windows process memory lookup via PowerShell Get-Process
-      const probe = Bun.spawn(
-        [
-          "powershell",
-          "-NoProfile",
-          "-Command",
-          `$p = Get-Process -Id ${state.pid} -ErrorAction SilentlyContinue; if ($p) { Write-Output "$($p.WorkingSet64)|$([math]::Round($p.CPU, 2))" }`,
-        ],
-        { stdout: "pipe", stderr: "ignore" }
-      );
-      const out = (await new Response(probe.stdout).text()).trim();
-      if (out.includes("|")) {
-        const [wsStr] = out.split("|");
-        const wsBytes = Number(wsStr);
-        if (!Number.isNaN(wsBytes) && wsBytes > 0) {
-          memoryMb = Math.round(wsBytes / (1024 * 1024));
+      if (process.platform === "win32") {
+        // Lightweight Windows process memory lookup via PowerShell Get-Process
+        const probe = Bun.spawn(
+          [
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            `$p = Get-Process -Id ${state.pid} -ErrorAction SilentlyContinue; if ($p) { Write-Output "$($p.WorkingSet64)|$([math]::Round($p.CPU, 2))" }`,
+          ],
+          { stdout: "pipe", stderr: "ignore" }
+        );
+        const out = (await new Response(probe.stdout).text()).trim();
+        if (out.includes("|")) {
+          const [wsStr] = out.split("|");
+          const wsBytes = Number(wsStr);
+          if (!Number.isNaN(wsBytes) && wsBytes > 0) {
+            memoryMb = Math.round(wsBytes / (1024 * 1024));
+          }
+        }
+      } else if (process.platform === "linux") {
+        const procStatusPath = `/proc/${state.pid}/status`;
+        if (fs.existsSync(procStatusPath)) {
+          const rssMb = parseLinuxProcStatusRssMb(fs.readFileSync(procStatusPath, "utf-8"));
+          if (rssMb !== null) {
+            memoryMb = rssMb;
+          }
         }
       }
       cpuPercent = Math.min(100, Math.max(0, cpuPercent));

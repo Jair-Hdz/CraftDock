@@ -144,15 +144,19 @@ export async function installForgeIntoServerDir(
   // Clean up installer jar after installation
   fs.rmSync(localInstaller, { force: true });
 
-  // Detect modern 1.17+ win_args.txt
+  // Detect modern 1.17+ args file (win_args.txt on Windows, unix_args.txt on Linux)
+  const preferredArgsFile = process.platform === "win32" ? "win_args.txt" : "unix_args.txt";
+  const fallbackArgsFile = process.platform === "win32" ? "unix_args.txt" : "win_args.txt";
   const forgeLibRoot = path.join(serverDir, "libraries", "net", "minecraftforge", "forge");
   if (fs.existsSync(forgeLibRoot)) {
     const entries = fs.readdirSync(forgeLibRoot);
     for (const verDir of entries) {
-      const winArgs = path.join(forgeLibRoot, verDir, "win_args.txt");
-      if (fs.existsSync(winArgs)) {
-        const rel = path.relative(serverDir, winArgs).replace(/\\/g, "/");
-        return { launchMode: "win_args", targetRef: `@${rel}` };
+      for (const candidateName of [preferredArgsFile, fallbackArgsFile]) {
+        const argsPath = path.join(forgeLibRoot, verDir, candidateName);
+        if (fs.existsSync(argsPath)) {
+          const rel = path.relative(serverDir, argsPath).replace(/\\/g, "/");
+          return { launchMode: "win_args", targetRef: `@${rel}` };
+        }
       }
     }
   }
@@ -165,5 +169,7 @@ export async function installForgeIntoServerDir(
     return { launchMode: "jar", targetRef: jarFiles[0] };
   }
 
-  throw new Error("Forge se instaló pero no se detectó el lanzador (win_args.txt ni forge.jar).");
+  throw new Error(
+    "Forge se instaló pero no se detectó el lanzador (win_args.txt, unix_args.txt ni forge.jar)."
+  );
 }

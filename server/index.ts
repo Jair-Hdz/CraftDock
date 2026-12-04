@@ -4,12 +4,13 @@ import type { ServerWebSocket } from "bun";
 import { CraftDockDB } from "./db/database";
 import { EMBEDDED_ASSETS, HAS_EMBEDDED_ASSETS } from "./embeddedAssets";
 import { handleApiRequest } from "./routes/api";
+import { AuthService, isAuthEnabled, isVpsMode } from "./services/authService";
 import { ServerManager } from "./services/serverManager";
 import { TunnelManager } from "./services/tunnelManager";
 import { eventBus } from "./utils/eventBus";
 
 const PORT = Number(process.env.CRAFTDOCK_PORT || 3847);
-const HOST = "127.0.0.1";
+const HOST = process.env.CRAFTDOCK_HOST || "127.0.0.1";
 const DIST_WEB_DIR = path.resolve(process.cwd(), "dist", "web");
 
 function getContentType(filePath: string): string {
@@ -54,10 +55,13 @@ export async function startCraftDockServer(options?: {
   openBrowser?: boolean;
 }) {
   const port = options?.port ?? PORT;
-  const baseUrl = `http://${HOST}:${port}`;
+  const host = HOST;
+  const baseUrl = `http://${host === "0.0.0.0" ? "127.0.0.1" : host}:${port}`;
 
   const noBrowserEnv =
-    process.env.CRAFTDOCK_NO_BROWSER === "1" || process.env.CRAFTDOCK_SIDECAR === "1";
+    process.env.CRAFTDOCK_NO_BROWSER === "1" ||
+    process.env.CRAFTDOCK_SIDECAR === "1" ||
+    isVpsMode();
 
   if (options?.openBrowser !== false && !noBrowserEnv && (await isAlreadyRunning(baseUrl))) {
     console.log(`[CraftUServer] Ya existe una instancia activa en ${baseUrl}. Abriendo navegador...`);
@@ -66,6 +70,8 @@ export async function startCraftDockServer(options?: {
   }
 
   const db = new CraftDockDB(options?.dataDir);
+  const authService = new AuthService(db);
+  await authService.bootstrapFromEnv();
   const serverManager = new ServerManager(db);
   const tunnelManager = new TunnelManager(db);
 
@@ -105,11 +111,20 @@ export async function startCraftDockServer(options?: {
     `http://localhost:${port}`,
   ]);
 
+  const extraOrigins = (process.env.CRAFTDOCK_ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const extra of extraOrigins) {
+    allowedOrigins.add(extra);
+  }
+
   const applyCorsHeaders = (req: Request, res: Response): Response => {
     const origin = req.headers.get("origin");
     if (!origin || !allowedOrigins.has(origin)) return res;
     const headers = new Headers(res.headers);
     headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Access-Control-Allow-Credentials", "true");
     headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
     headers.set("Access-Control-Allow-Headers", "Content-Type");
     headers.set("Vary", "Origin");
@@ -121,13 +136,19 @@ export async function startCraftDockServer(options?: {
   };
 
   const server = Bun.serve({
-    hostname: HOST,
+    hostname: host,
     port,
     maxRequestBodySize: 2 * 1024 * 1024 * 1024,
     async fetch(req, srv) {
       const url = new URL(req.url);
 
       if (url.pathname === "/ws") {
+        if (isAuthEnabled()) {
+          const user = authService.authenticateRequest(req);
+          if (!user) {
+            return new Response("No autorizado", { status: 401 });
+          }
+        }
         const upgraded = srv.upgrade(req);
         if (upgraded) return undefined as unknown as Response;
         return new Response("WebSocket upgrade fallido", { status: 400 });
@@ -139,6 +160,7 @@ export async function startCraftDockServer(options?: {
         }
         const apiRes = await handleApiRequest(req, {
           db,
+          authService,
           serverManager,
           tunnelManager,
           requestShutdown: () => void gracefulShutdown(),
@@ -213,20 +235,20 @@ export async function startCraftDockServer(options?: {
   process.on("SIGINT", () => void gracefulShutdown());
   process.on("SIGTERM", () => void gracefulShutdown());
 
-  console.log(`[CraftUServer] Panel disponible en ${baseUrl}`);
+  console.log(`[CraftUServer] Panel disponible en ${baseUrl} (modo: ${isVpsMode() ? "VPS" : "Desktop"})`);
   console.log(`[CraftUServer] Carpeta de datos: ${db.paths.root}`);
 
   const shouldAutoOpen =
     options?.openBrowser ??
     (HAS_EMBEDDED_ASSETS &&
-      process.env.CRAFTDOCK_NO_BROWSER !== "1" &&
+      !noBrowserEnv &&
       db.getSetting("autoOpenBrowser") !== "false");
 
   if (shouldAutoOpen) {
     openBrowserWindows(baseUrl);
   }
 
-  return { server, db, serverManager, tunnelManager, stop: gracefulShutdown };
+  return { server, db, authService, serverManager, tunnelManager, stop: gracefulShutdown };
 }
 
 if (import.meta.main) {

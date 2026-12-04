@@ -8,8 +8,43 @@ import { extractZipArchive } from "../utils/zip";
 
 const inFlightDownloads = new Map<number, Promise<string>>();
 
-export function getJavaExecutablePath(runtimesDir: string, javaMajor: number): string {
-  return path.join(runtimesDir, `jre-${javaMajor}`, "bin", "java.exe");
+export function getJavaExecutablePath(
+  runtimesDir: string,
+  javaMajor: number,
+  platform: NodeJS.Platform = process.platform
+): string {
+  const binName = platform === "win32" ? "java.exe" : "java";
+  return path.join(runtimesDir, `jre-${javaMajor}`, "bin", binName);
+}
+
+export function buildAdoptiumDownloadUrls(
+  javaMajor: number,
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch
+): { jreUrl: string; jdkUrl: string; archiveExt: ".zip" | ".tar.gz" } {
+  const osParam = platform === "win32" ? "windows" : "linux";
+  const archParam = arch === "arm64" ? "aarch64" : "x64";
+  const archiveExt = platform === "win32" ? ".zip" : ".tar.gz";
+  return {
+    jreUrl: `https://api.adoptium.net/v3/binary/latest/${javaMajor}/ga/${osParam}/${archParam}/jre/hotspot/normal/eclipse`,
+    jdkUrl: `https://api.adoptium.net/v3/binary/latest/${javaMajor}/ga/${osParam}/${archParam}/jdk/hotspot/normal/eclipse`,
+    archiveExt,
+  };
+}
+
+async function extractTarGzArchive(tarGzPath: string, targetDir: string): Promise<void> {
+  fs.mkdirSync(targetDir, { recursive: true });
+  const proc = Bun.spawn(["tar", "-xzf", tarGzPath, "-C", targetDir, "--strip-components=1"], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const exitCode = await proc.exited;
+  if (exitCode !== 0) {
+    const stderr = proc.stderr ? await new Response(proc.stderr).text().catch(() => "") : "";
+    throw new Error(
+      `No se pudo extraer el paquete tar.gz de Java (código ${exitCode}): ${stderr.trim()}`
+    );
+  }
 }
 
 export async function ensureJavaRuntime(
@@ -37,11 +72,8 @@ async function downloadAndInstallJava(
 ): Promise<string> {
   const taskId = `java-${javaMajor}-${crypto.randomUUID().slice(0, 6)}`;
   const targetDir = path.join(db.paths.runtimesDir, `jre-${javaMajor}`);
-  const tempZip = path.join(db.paths.tmpDir, `temurin-jre-${javaMajor}-${Date.now()}.zip`);
-
-  // Adoptium API v3 official Windows x64 JRE (with JDK fallback for newer majors if JRE isn't published yet)
-  const jreUrl = `https://api.adoptium.net/v3/binary/latest/${javaMajor}/ga/windows/x64/jre/hotspot/normal/eclipse`;
-  const jdkUrl = `https://api.adoptium.net/v3/binary/latest/${javaMajor}/ga/windows/x64/jdk/hotspot/normal/eclipse`;
+  const { jreUrl, jdkUrl, archiveExt } = buildAdoptiumDownloadUrls(javaMajor);
+  const tempArchive = path.join(db.paths.tmpDir, `temurin-jre-${javaMajor}-${Date.now()}${archiveExt}`);
 
   eventBus.emitProgress({
     taskId,
@@ -56,7 +88,7 @@ async function downloadAndInstallJava(
     try {
       await downloadFile({
         url: jreUrl,
-        destPath: tempZip,
+        destPath: tempArchive,
         onProgress: (downloaded, total, percent) => {
           const mb = (downloaded / (1024 * 1024)).toFixed(1);
           const totalMb = total > 0 ? ` / ${(total / (1024 * 1024)).toFixed(1)} MB` : " MB";
@@ -73,7 +105,7 @@ async function downloadAndInstallJava(
     } catch {
       await downloadFile({
         url: jdkUrl,
-        destPath: tempZip,
+        destPath: tempArchive,
         onProgress: (downloaded, total, percent) => {
           const mb = (downloaded / (1024 * 1024)).toFixed(1);
           const totalMb = total > 0 ? ` / ${(total / (1024 * 1024)).toFixed(1)} MB` : " MB";
@@ -101,11 +133,22 @@ async function downloadAndInstallJava(
     if (fs.existsSync(targetDir)) {
       fs.rmSync(targetDir, { recursive: true, force: true });
     }
-    await extractZipArchive(tempZip, targetDir, { stripTopLevelDir: true });
+    if (archiveExt === ".tar.gz") {
+      await extractTarGzArchive(tempArchive, targetDir);
+    } else {
+      await extractZipArchive(tempArchive, targetDir, { stripTopLevelDir: true });
+    }
 
     const exePath = getJavaExecutablePath(db.paths.runtimesDir, javaMajor);
     if (!fs.existsSync(exePath)) {
-      throw new Error(`No se encontró bin/java.exe tras extraer Java ${javaMajor}.`);
+      throw new Error(`No se encontró ${path.basename(exePath)} tras extraer Java ${javaMajor}.`);
+    }
+    if (process.platform !== "win32") {
+      try {
+        fs.chmodSync(exePath, 0o755);
+      } catch {
+        // non-fatal if already executable
+      }
     }
 
     eventBus.emitProgress({
@@ -129,8 +172,8 @@ async function downloadAndInstallJava(
     });
     throw err;
   } finally {
-    if (fs.existsSync(tempZip)) {
-      fs.rmSync(tempZip, { force: true });
+    if (fs.existsSync(tempArchive)) {
+      fs.rmSync(tempArchive, { force: true });
     }
   }
 }

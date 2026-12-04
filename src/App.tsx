@@ -5,8 +5,12 @@ import {
   X,
   Volume2,
   VolumeX,
+  LogOut,
+  User,
 } from "lucide-react";
 import type {
+  AuthStateResponse,
+  AuthUser,
   GlobalSettings,
   JarLibraryItem,
   ServerView,
@@ -17,6 +21,7 @@ import type {
 } from "../shared/types";
 import { CreateServerModal } from "./components/CreateServerModal";
 import { JarLibraryView } from "./components/JarLibraryView";
+import { LoginView } from "./components/LoginView";
 import { ServerDetailView } from "./components/server/ServerDetailView";
 import { ServersDashboard } from "./components/ServersDashboard";
 import { SystemSettingsView } from "./components/SystemSettingsView";
@@ -34,7 +39,7 @@ import {
   ToastContainer,
   type ToastItem,
 } from "./components/ui/Primitives";
-import { api } from "./lib/api";
+import { api, setUnauthorizedHandler } from "./lib/api";
 import { playMcSound, useMcSoundEnabled } from "./lib/mcSound";
 import { useCraftDockWs } from "./lib/useCraftDockWs";
 
@@ -46,6 +51,9 @@ export function App() {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
 
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authState, setAuthState] = useState<AuthStateResponse | null>(null);
+
   const [system, setSystem] = useState<SystemInfo | null>(null);
   const [settings, setSettings] = useState<GlobalSettings | null>(null);
   const [servers, setServers] = useState<ServerView[]>([]);
@@ -56,6 +64,8 @@ export function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [soundEnabled, setSoundEnabled] = useMcSoundEnabled();
 
+  const canAccessPanel = !authLoading && (!authState?.authEnabled || Boolean(authState.user));
+
   const addToast = useCallback((kind: ToastItem["kind"], message: string) => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, kind, message }]);
@@ -65,7 +75,37 @@ export function App() {
     }, 4500);
   }, []);
 
+  const checkAuth = useCallback(async () => {
+    try {
+      const me = await api.getAuthMe();
+      setAuthState(me);
+    } catch {
+      setAuthState({
+        authEnabled: false,
+        deploymentMode: "desktop",
+        needsSetup: false,
+        user: null,
+      });
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void checkAuth();
+  }, [checkAuth]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setAuthState((prev) =>
+        prev ? { ...prev, user: null } : { authEnabled: true, deploymentMode: "vps", needsSetup: false, user: null }
+      );
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
   const refreshAll = useCallback(async () => {
+    if (!canAccessPanel) return;
     try {
       const [sysRes, srvRes, jarRes, tunRes] = await Promise.all([
         api.getSystem(),
@@ -79,13 +119,36 @@ export function App() {
       setJars(jarRes.jars);
       setTunnel(tunRes.tunnel);
     } catch (err: any) {
-      addToast("error", err.message || "No se pudo conectar con el servidor local de CraftUServer.");
+      addToast("error", err.message || "No se pudo conectar con el servidor de CraftUServer.");
     }
-  }, [addToast]);
+  }, [addToast, canAccessPanel]);
 
   useEffect(() => {
-    void refreshAll();
-  }, [refreshAll]);
+    if (canAccessPanel) {
+      void refreshAll();
+    }
+  }, [canAccessPanel, refreshAll]);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // ignore logout error
+    }
+    setSelectedServerId(null);
+    setServers([]);
+    setConsoleByServer({});
+    setAuthState((prev) => (prev ? { ...prev, user: null, needsSetup: false } : prev));
+  };
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setAuthState((prev) => ({
+      authEnabled: prev?.authEnabled ?? true,
+      deploymentMode: prev?.deploymentMode ?? "vps",
+      needsSetup: false,
+      user,
+    }));
+  };
 
   const handleWsEvent = useCallback((ev: WsEvent) => {
     if (ev.type === "console_snapshot") {
@@ -131,7 +194,7 @@ export function App() {
     }
   }, []);
 
-  const { subscribeConsole } = useCraftDockWs(handleWsEvent);
+  const { subscribeConsole } = useCraftDockWs(handleWsEvent, canAccessPanel);
 
   const openServerDetail = async (id: string) => {
     setSelectedServerId(id);
@@ -202,7 +265,11 @@ export function App() {
           >
             CraftUServer
           </span>
-          <span className="text-[11px] text-text-muted font-mono block mt-1">Windows Local Host</span>
+          <span className="text-[11px] text-text-muted font-mono block mt-1">
+            {system?.deploymentMode === "vps" || authState?.deploymentMode === "vps"
+              ? "VPS Linux Host"
+              : "Windows Local Host"}
+          </span>
         </div>
       </div>
 
@@ -283,9 +350,53 @@ export function App() {
             {soundEnabled ? "ON" : "OFF"}
           </span>
         </button>
+
+        {authState?.authEnabled && authState.user && (
+          <div className="pt-2 mt-1 border-t border-border-subtle/70 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-text-primary truncate font-mono text-[11px]">
+              <User className="w-3.5 h-3.5 text-[#89f55b] shrink-0" />
+              <span className="truncate">{authState.user.displayName}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-1 text-[11px] font-mono text-red-300 hover:text-red-200 shrink-0"
+              title="Cerrar sesión"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Salir
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-canvas text-text-primary flex items-center justify-center">
+        <div className="flex items-center gap-3 text-sm font-mono text-text-secondary">
+          <PixelGrassBlock className="w-6 h-6" />
+          Conectando con CraftUServer...
+        </div>
+      </div>
+    );
+  }
+
+  if (authState?.authEnabled && !authState.user) {
+    return (
+      <>
+        <LoginView
+          needsSetup={authState.needsSetup}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ToastContainer
+          toasts={toasts}
+          onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-screen flex bg-canvas text-text-primary">
@@ -390,6 +501,7 @@ export function App() {
             <TunnelView
               tunnel={tunnel}
               servers={servers}
+              system={system}
               onRefresh={refreshAll}
               onCopyInvite={handleCopyInvite}
               onToast={addToast}
@@ -398,6 +510,8 @@ export function App() {
             <SystemSettingsView
               system={system}
               settings={settings}
+              authEnabled={authState?.authEnabled ?? false}
+              currentUser={authState?.user ?? null}
               onRefresh={refreshAll}
               onToast={addToast}
             />

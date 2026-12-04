@@ -164,17 +164,23 @@ export async function installNeoforgeIntoServerDir(
 
   fs.rmSync(localInstaller, { force: true });
 
+  const preferredArgsFile = process.platform === "win32" ? "win_args.txt" : "unix_args.txt";
+  const fallbackArgsFile = process.platform === "win32" ? "unix_args.txt" : "win_args.txt";
   const neoLibRoot = path.join(serverDir, "libraries", "net", "neoforged", "neoforge");
   if (fs.existsSync(neoLibRoot)) {
     const entries = fs.readdirSync(neoLibRoot).sort().reverse();
     for (const verDir of entries) {
-      const winArgs = path.join(neoLibRoot, verDir, "win_args.txt");
-      if (fs.existsSync(winArgs)) {
-        const rel = path.relative(serverDir, winArgs).replace(/\\/g, "/");
-        return { launchMode: "win_args", targetRef: `@${rel}` };
+      for (const candidateName of [preferredArgsFile, fallbackArgsFile]) {
+        const argsPath = path.join(neoLibRoot, verDir, candidateName);
+        if (fs.existsSync(argsPath)) {
+          const rel = path.relative(serverDir, argsPath).replace(/\\/g, "/");
+          return { launchMode: "win_args", targetRef: `@${rel}` };
+        }
       }
     }
   }
 
-  throw new Error("NeoForge se instaló pero no se encontró win_args.txt en libraries/.");
+  throw new Error(
+    "NeoForge se instaló pero no se encontró win_args.txt ni unix_args.txt en libraries/."
+  );
 }

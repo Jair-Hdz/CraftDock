@@ -82,7 +82,11 @@ export class TunnelManager {
   private readonly secretPath: string;
 
   constructor(private readonly db: CraftDockDB) {
-    this.fallbackCliPath = path.join(db.paths.binDir, "playit-windows-x86_64.exe");
+    const linuxArch = process.arch === "arm64" ? "aarch64" : "amd64";
+    this.fallbackCliPath =
+      process.platform === "win32"
+        ? path.join(db.paths.binDir, "playit-windows-x86_64.exe")
+        : path.join(db.paths.binDir, `playit-linux-${linuxArch}`);
     this.fallbackGuiPath = path.join(db.paths.binDir, "playit-gui-windows-x86_64.exe");
     this.secretPath = path.join(db.paths.playitDir, "playit.toml");
 
@@ -94,7 +98,10 @@ export class TunnelManager {
       installed,
       serviceInstalled: Boolean(this.findOfficialServiceExe()),
       guiInstalled: Boolean(gui),
-      secretConfigured: false,
+      secretConfigured:
+        process.platform !== "win32" &&
+        fs.existsSync(this.secretPath) &&
+        fs.statSync(this.secretPath).size > 0,
       tunnelCount: 0,
       running: false,
       state: installed ? "stopped" : "not_installed",
@@ -110,7 +117,23 @@ export class TunnelManager {
     }
   }
 
+  private hasLinuxSecretFile(): boolean {
+    const candidates = [
+      this.secretPath,
+      path.join(this.db.paths.playitDir, "playit", "playit.toml"),
+      path.join(this.db.paths.playitDir, ".config", "playit", "playit.toml"),
+    ];
+    return candidates.some((p) => {
+      try {
+        return fs.existsSync(p) && fs.statSync(p).size > 0;
+      } catch {
+        return false;
+      }
+    });
+  }
+
   private findOfficialServiceExe(): string | null {
+    if (process.platform !== "win32") return null;
     for (const dir of OFFICIAL_PLAYIT_DIRS) {
       const candidate = path.join(dir, "playitd.exe");
       if (fs.existsSync(candidate)) return candidate;
@@ -119,15 +142,24 @@ export class TunnelManager {
   }
 
   private findCliBinary(): string | null {
-    for (const dir of OFFICIAL_PLAYIT_DIRS) {
-      const candidate = path.join(dir, "playit.exe");
+    if (process.platform === "win32") {
+      for (const dir of OFFICIAL_PLAYIT_DIRS) {
+        const candidate = path.join(dir, "playit.exe");
+        if (fs.existsSync(candidate)) return candidate;
+      }
+      if (fs.existsSync(this.fallbackCliPath)) return this.fallbackCliPath;
+      return null;
+    }
+
+    if (fs.existsSync(this.fallbackCliPath)) return this.fallbackCliPath;
+    for (const candidate of ["/usr/local/bin/playit", "/usr/bin/playit"]) {
       if (fs.existsSync(candidate)) return candidate;
     }
-    if (fs.existsSync(this.fallbackCliPath)) return this.fallbackCliPath;
     return null;
   }
 
   private findGuiBinary(): string | null {
+    if (process.platform !== "win32") return null;
     for (const dir of OFFICIAL_PLAYIT_DIRS) {
       const candidate = path.join(dir, "playit-gui.exe");
       if (fs.existsSync(candidate)) return candidate;
@@ -257,6 +289,20 @@ export class TunnelManager {
     this.status.guiInstalled = Boolean(gui);
     this.status.serviceInstalled = Boolean(this.findOfficialServiceExe());
 
+    if (process.platform !== "win32") {
+      this.status.secretConfigured =
+        this.status.secretConfigured || this.hasLinuxSecretFile();
+      if (!cli) {
+        this.status.running = false;
+        this.status.state = "not_installed";
+      } else if (!this.proc) {
+        this.status.running = false;
+        this.status.state = "stopped";
+      }
+      this.broadcast();
+      return this.getStatus();
+    }
+
     this.readDaemonLogHints();
 
     if (!cli) {
@@ -297,12 +343,93 @@ export class TunnelManager {
     return release.assets || [];
   }
 
+  private async installLinuxBinary(): Promise<TunnelStatus> {
+    const taskId = `playit-linux-${crypto.randomUUID().slice(0, 6)}`;
+    const archToken = process.arch === "arm64" ? "aarch64" : "amd64";
+
+    try {
+      eventBus.emitProgress({
+        taskId,
+        scope: "tunnel",
+        title: "Descargando agente playit.gg (Linux)",
+        detail: "Consultando GitHub Releases oficial de playit-cloud/playit-agent...",
+        percent: 12,
+        status: "running",
+      });
+
+      const assets = await this.fetchPlayitReleaseAssets();
+      const linuxAsset =
+        assets.find((a) => a.name.toLowerCase() === `playit-linux-${archToken}`) ||
+        assets.find(
+          (a) =>
+            a.name.toLowerCase().includes("linux") &&
+            (a.name.toLowerCase().includes(archToken) ||
+              (archToken === "amd64" && a.name.toLowerCase().includes("x86_64"))) &&
+            !a.name.toLowerCase().endsWith(".deb") &&
+            !a.name.toLowerCase().endsWith(".rpm") &&
+            !a.name.toLowerCase().endsWith(".sha256")
+        );
+
+      if (!linuxAsset?.browser_download_url) {
+        throw new Error(
+          `No se encontró el binario Linux (${archToken}) en las releases oficiales de playit-agent.`
+        );
+      }
+
+      fs.mkdirSync(this.db.paths.binDir, { recursive: true });
+      await downloadFile({
+        url: linuxAsset.browser_download_url,
+        destPath: this.fallbackCliPath,
+        onProgress: (_dl, _t, pct) => {
+          eventBus.emitProgress({
+            taskId,
+            scope: "tunnel",
+            title: "Descargando agente playit.gg (Linux)",
+            detail: `${linuxAsset.name} (${pct}%)`,
+            percent: Math.max(15, Math.min(95, pct)),
+            status: "running",
+          });
+        },
+      });
+
+      fs.chmodSync(this.fallbackCliPath, 0o755);
+      this.pushLog(`Agente playit.gg para Linux instalado (${linuxAsset.name}).`);
+      await this.refreshStatus();
+
+      eventBus.emitProgress({
+        taskId,
+        scope: "tunnel",
+        title: "playit.gg listo para Linux",
+        detail: "Ya puedes encender el agente y vincular tu cuenta.",
+        percent: 100,
+        status: "done",
+      });
+
+      return this.getStatus();
+    } catch (err: any) {
+      this.status.errorMessage = err?.message || "No se pudo descargar playit.gg para Linux.";
+      eventBus.emitProgress({
+        taskId,
+        scope: "tunnel",
+        title: "Error instalando playit.gg (Linux)",
+        detail: this.status.errorMessage || "Error",
+        percent: 0,
+        status: "error",
+      });
+      this.broadcast();
+      throw err;
+    }
+  }
+
   /**
-   * Installs playit.gg officially on Windows using the signed MSI installer
-   * (bundled next to CraftUServer.exe if present, or downloaded from official GitHub Releases).
-   * The MSI installs the playitd background service + official playit-gui launcher + CLI.
+   * Installs playit.gg officially:
+   * - Windows: signed MSI installer (service + GUI + CLI)
+   * - Linux: official playit-linux-amd64/aarch64 binary into data/bin
    */
   async installOfficialInstaller(): Promise<TunnelStatus> {
+    if (process.platform !== "win32") {
+      return this.installLinuxBinary();
+    }
     const taskId = `playit-msi-${crypto.randomUUID().slice(0, 6)}`;
     let msiPath = this.findBundledMsi();
 
@@ -409,6 +536,11 @@ export class TunnelManager {
    * If not installed via MSI yet, downloads the official signed GUI executable automatically.
    */
   async launchGui(): Promise<TunnelStatus> {
+    if (process.platform !== "win32") {
+      throw new Error(
+        "En Linux/VPS no existe lanzador gráfico; usa 'Encender Agente' y abre el enlace de vinculación en tu navegador."
+      );
+    }
     let guiPath = this.findGuiBinary();
 
     if (!guiPath) {
@@ -513,7 +645,16 @@ export class TunnelManager {
     const isV2 = await this.isPlayitV2(cli);
     let spawnArgs: string[];
 
-    if (isV2) {
+    if (process.platform !== "win32") {
+      const help = await this.runCli(cli, ["--help"], 2500);
+      if (help.output.includes("--secret_path")) {
+        spawnArgs = ["--secret_path", this.secretPath, "--stdout"];
+      } else if (help.output.includes("--secret-path")) {
+        spawnArgs = ["--secret-path", this.secretPath, "--stdout"];
+      } else {
+        spawnArgs = ["--stdout"];
+      }
+    } else if (isV2) {
       let res = await this.runCli(cli, ["status"], 3500);
       let reachable = res.exitCode === 0 && /Phase:/i.test(res.output);
       let running = /Phase:\s*running/i.test(res.output);
@@ -553,8 +694,18 @@ export class TunnelManager {
       spawnArgs = ["--stdout", "--secret_path", this.secretPath];
     }
 
+    const spawnEnv =
+      process.platform !== "win32"
+        ? {
+            ...process.env,
+            HOME: this.db.paths.playitDir,
+            XDG_CONFIG_HOME: this.db.paths.playitDir,
+          }
+        : undefined;
+
     const proc = Bun.spawn([cli, ...spawnArgs], {
       cwd: this.db.paths.playitDir,
+      env: spawnEnv,
       stdout: "pipe",
       stderr: "pipe",
     });
@@ -643,15 +794,19 @@ export class TunnelManager {
     }
 
     if (this.status.running) {
-      const cli = this.findCliBinary();
-      if (cli && (await this.isPlayitV2(cli))) {
-        const res = await this.runCli(cli, ["stop"], 3000);
-        if (res.exitCode === 0) {
-          this.pushLog("Servicio playitd detenido.");
+      if (process.platform === "win32") {
+        const cli = this.findCliBinary();
+        if (cli && (await this.isPlayitV2(cli))) {
+          const res = await this.runCli(cli, ["stop"], 3000);
+          if (res.exitCode === 0) {
+            this.pushLog("Servicio playitd detenido.");
+          } else {
+            this.pushLog(
+              "Monitor desconectado (si el servicio de Windows sigue activo, puedes pausarlo desde el Lanzador de playit.gg)."
+            );
+          }
         } else {
-          this.pushLog(
-            "Monitor desconectado (si el servicio de Windows sigue activo, puedes pausarlo desde el Lanzador de playit.gg)."
-          );
+          this.pushLog("Agente playit.gg detenido.");
         }
       } else {
         this.pushLog("Agente playit.gg detenido.");

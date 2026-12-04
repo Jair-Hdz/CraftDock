@@ -1,0 +1,44 @@
+services:
+  craftuserver:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: craftuserver
+    restart: unless-stopped
+    stop_grace_period: 45s
+    environment:
+      CRAFTDOCK_VPS_MODE: "1"
+      CRAFTDOCK_HOST: "0.0.0.0"
+      CRAFTDOCK_PORT: "3847"
+      CRAFTDOCK_DATA_DIR: "/data"
+      CRAFTDOCK_NO_BROWSER: "1"
+      CRAFTDOCK_ALLOWED_ORIGINS: "${CRAFTDOCK_ALLOWED_ORIGINS:-}"
+      CRAFTDOCK_ADMIN_USER: "${CRAFTDOCK_ADMIN_USER:-}"
+      CRAFTDOCK_ADMIN_PASSWORD: "${CRAFTDOCK_ADMIN_PASSWORD:-}"
+    volumes:
+      - ./data:/data
+    # Los jugadores entran vía playit.gg (túnel saliente que oculta la IP de tu VPS).
+    # Si algún día prefieres abrir puertos de Minecraft directamente en la VPS, descomenta:
+    # ports:
+    #   - "25565:25565/tcp"
+    #   - "19132:19132/udp"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: craftuserver-caddy
+    restart: unless-stopped
+    depends_on:
+      - craftuserver
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PANEL_SITE_ADDRESS: "${PANEL_SITE_ADDRESS:-:80}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

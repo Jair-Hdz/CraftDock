@@ -2,12 +2,18 @@ import { useEffect, useRef } from "react";
 import type { WsEvent } from "../../shared/types";
 import { ensureBackendReady, getWsUrl } from "./backend";
 
-export function useCraftDockWs(onEvent: (event: WsEvent) => void) {
+export function useCraftDockWs(onEvent: (event: WsEvent) => void, enabled = true) {
   const wsRef = useRef<WebSocket | null>(null);
   const handlerRef = useRef(onEvent);
   handlerRef.current = onEvent;
 
   useEffect(() => {
+    if (!enabled) {
+      wsRef.current?.close();
+      wsRef.current = null;
+      return;
+    }
+
     let closed = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -41,7 +47,7 @@ export function useCraftDockWs(onEvent: (event: WsEvent) => void) {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       wsRef.current?.close();
     };
-  }, []);
+  }, [enabled]);
 
   const subscribeConsole = (serverId: string) => {
     const ws = wsRef.current;

@@ -16,6 +16,24 @@ export type ServerStatus =
 
 export type RamZone = "green" | "yellow" | "red";
 
+export type DeploymentMode = "desktop" | "vps";
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  displayName: string;
+  disabled: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthStateResponse {
+  authEnabled: boolean;
+  deploymentMode: DeploymentMode;
+  needsSetup: boolean;
+  user: AuthUser | null;
+}
+
 export interface SystemInfo {
   totalRamMb: number;
   freeRamMb: number;
@@ -27,6 +45,8 @@ export interface SystemInfo {
   dataDir: string;
   installedJavaVersions: number[];
   platform: string;
+  osPlatform: string;
+  deploymentMode: DeploymentMode;
 }
 
 export interface GlobalSettings {

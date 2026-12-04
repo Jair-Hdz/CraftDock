@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
-import path from "node:path";
 import type { RamZone, SystemInfo } from "../../shared/types";
 import type { CraftDockDB } from "../db/database";
+import { getDeploymentMode, isVpsMode } from "./authService";
+import { getJavaExecutablePath } from "./runtimeManager";
 
 export const SUPPORTED_JAVA_MAJORS = [8, 17, 21, 25] as const;
 
@@ -37,8 +38,47 @@ export function getRequiredJavaMajor(mcVersion: string): number {
 
 export function evaluateRamZone(
   selectedRamMb: number,
-  totalRamMb: number
+  totalRamMb: number,
+  options?: { vpsMode?: boolean }
 ): { zone: RamZone; label: string; recommendedMaxMb: number; yellowMaxMb: number } {
+  const vps = options?.vpsMode ?? isVpsMode();
+
+  if (vps) {
+    // Dedicated Linux VPS has no desktop or Minecraft client: reserve ~512MB-1GB for OS + Bun + playit
+    const reserveFreeMb = Math.min(1024, Math.max(512, Math.floor(totalRamMb * 0.18)));
+    const recommendedMaxMb = Math.max(
+      1024,
+      Math.min(Math.floor(totalRamMb * 0.75), totalRamMb - reserveFreeMb)
+    );
+    const yellowMaxMb = Math.max(
+      recommendedMaxMb + 256,
+      Math.min(Math.floor(totalRamMb * 0.88), totalRamMb - 384)
+    );
+
+    if (selectedRamMb <= recommendedMaxMb) {
+      return {
+        zone: "green",
+        label: "Zona segura para tu VPS",
+        recommendedMaxMb,
+        yellowMaxMb,
+      };
+    }
+    if (selectedRamMb <= yellowMaxMb) {
+      return {
+        zone: "yellow",
+        label: "Zona justa (evita encender varios servidores a la vez)",
+        recommendedMaxMb,
+        yellowMaxMb,
+      };
+    }
+    return {
+      zone: "red",
+      label: "Demasiada RAM: el kernel Linux (OOM) podría cerrar el servidor",
+      recommendedMaxMb,
+      yellowMaxMb,
+    };
+  }
+
   // Keep at least 3GB free for Windows + Minecraft client on typical gamer PCs
   const reserveFreeMb = Math.min(3072, Math.floor(totalRamMb * 0.35));
   const recommendedMaxMb = Math.max(
@@ -90,7 +130,7 @@ export function detectLanIp(): string {
 export function getInstalledJavaVersions(runtimesDir: string): number[] {
   const installed: number[] = [];
   for (const major of SUPPORTED_JAVA_MAJORS) {
-    const javaExe = path.join(runtimesDir, `jre-${major}`, "bin", "java.exe");
+    const javaExe = getJavaExecutablePath(runtimesDir, major);
     if (fs.existsSync(javaExe)) {
       installed.push(major);
     }
@@ -110,11 +150,13 @@ export function getSystemInfo(db: CraftDockDB): SystemInfo {
     recommendedMaxRamMb: evalRam.recommendedMaxMb,
     yellowMaxRamMb: evalRam.yellowMaxMb,
     cpuCount: cpus.length,
-    cpuModel: cpus[0]?.model?.trim() || "CPU Windows",
+    cpuModel: cpus[0]?.model?.trim() || (process.platform === "win32" ? "CPU Windows" : "CPU Linux"),
     lanIp: detectLanIp(),
     dataDir: db.paths.root,
     installedJavaVersions: getInstalledJavaVersions(db.paths.runtimesDir),
     platform: `${os.platform()} ${os.release()}`,
+    osPlatform: os.platform(),
+    deploymentMode: getDeploymentMode(),
   };
 }
 

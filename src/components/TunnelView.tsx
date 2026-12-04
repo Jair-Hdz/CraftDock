@@ -16,23 +16,26 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-react";
-import type { ServerView, TunnelStatus } from "../../shared/types";
+import type { ServerView, SystemInfo, TunnelStatus } from "../../shared/types";
 import { api } from "../lib/api";
 import { Button, EngineBadge, StatusBadge } from "./ui/Primitives";
 
 export function TunnelView({
   tunnel,
   servers,
+  system,
   onRefresh,
   onCopyInvite,
   onToast,
 }: {
   tunnel: TunnelStatus | null;
   servers: ServerView[];
+  system?: SystemInfo | null;
   onRefresh: () => Promise<void>;
   onCopyInvite: (serverId: string) => void;
   onToast: (kind: "success" | "error" | "info", msg: string) => void;
 }) {
+  const isLinuxHost = Boolean(system?.osPlatform && system.osPlatform !== "win32");
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [savingServerId, setSavingServerId] = useState<string | null>(null);
   const [portFixingId, setPortFixingId] = useState<string | null>(null);
@@ -112,7 +115,9 @@ export function TunnelView({
   };
   const st = stateLabel[tunnel?.state || "not_installed"];
 
-  const step1Done = Boolean(tunnel?.installed && (tunnel?.serviceInstalled || tunnel?.guiInstalled));
+  const step1Done = isLinuxHost
+    ? Boolean(tunnel?.installed)
+    : Boolean(tunnel?.installed && (tunnel?.serviceInstalled || tunnel?.guiInstalled));
   const step2Done = Boolean(tunnel?.secretConfigured && tunnel?.state === "connected");
   const step3Done = Boolean((tunnel?.tunnelCount || 0) > 0 || (tunnel?.detectedAddresses.length || 0) > 0);
   const step4Done = servers.some((s) => Boolean(s.tunnelAddress));
@@ -155,29 +160,35 @@ export function TunnelView({
                 runAction(
                   "install",
                   () => api.installTunnel(),
-                  "Asistente oficial de playit.gg finalizado."
+                  isLinuxHost
+                    ? "Agente playit.gg para Linux instalado."
+                    : "Asistente oficial de playit.gg finalizado."
                 )
               }
             >
               <Download className="w-4 h-4" />
-              Instalar playit.gg (Instalador + Lanzador)
+              {isLinuxHost
+                ? "Instalar agente playit.gg (Linux)"
+                : "Instalar playit.gg (Instalador + Lanzador)"}
             </Button>
           ) : (
             <>
-              <Button
-                variant="secondary"
-                loading={busyKey === "gui"}
-                onClick={() =>
-                  runAction(
-                    "gui",
-                    () => api.launchPlayitGui(),
-                    "Lanzador visual de playit.gg abierto."
-                  )
-                }
-              >
-                <AppWindow className="w-4 h-4" />
-                Abrir Lanzador playit.gg
-              </Button>
+              {!isLinuxHost && (
+                <Button
+                  variant="secondary"
+                  loading={busyKey === "gui"}
+                  onClick={() =>
+                    runAction(
+                      "gui",
+                      () => api.launchPlayitGui(),
+                      "Lanzador visual de playit.gg abierto."
+                    )
+                  }
+                >
+                  <AppWindow className="w-4 h-4" />
+                  Abrir Lanzador playit.gg
+                </Button>
+              )}
 
               {tunnel.running ? (
                 <Button
@@ -249,7 +260,7 @@ export function TunnelView({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {!tunnel?.serviceInstalled && tunnel?.installed && (
+            {!isLinuxHost && !tunnel?.serviceInstalled && tunnel?.installed && (
               <Button
                 size="sm"
                 variant="secondary"
@@ -318,7 +329,8 @@ export function TunnelView({
           <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-amber-200">
-                Paso único: vincula esta PC con tu cuenta gratis de playit.gg
+                Paso único: vincula {isLinuxHost ? "esta VPS" : "esta PC"} con tu cuenta gratis de
+                playit.gg
               </p>
               <p className="text-xs text-amber-100/80 mt-0.5">
                 Haz clic en el botón, inicia sesión (o crea una cuenta gratis sin tarjeta) para
